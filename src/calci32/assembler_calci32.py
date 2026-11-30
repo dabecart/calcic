@@ -1095,15 +1095,24 @@ class AssemblerFunction(AssemblyAST):
                     doQuad: bool = result.assemblyType == AssemblyType.QUADWORD
 
                     finalMovType: AssemblyType
+                    aluDest: AssemblerOperand
                     if doQuad:
                         finalMovType = AssemblyType.LONGWORD
+                        aluDest = Register(AssemblyType.LONGWORD, REG.R7)
                     else:
                         finalMovType = result.assemblyType
+                        aluDest = result
 
-                    # Store into a register whilst masking it to the input type.
-                    self.createInst(MOV, exp, Register(exp.assemblyType, REG.R7))
-                    # Transfer to another register whilst extending.
-                    self.createInst(MOV, Register(exp.assemblyType, REG.R7, signExtend=True), Register(finalMovType, REG.R7))
+                    if exp.assemblyType == AssemblyType.BYTE:
+                        # Store into OP1 and run the sign extend instruction.
+                        self.createInst(MOVE, AssemblyType.LONGWORD, exp, Register(AssemblyType.LONGWORD, REG.OP1))
+                        self.createInst(ALU, ALUOP.SEX8, finalMovType, aluDest)
+                    elif exp.assemblyType == AssemblyType.WORD:
+                        # Store into OP1 and run the sign extend instruction.
+                        self.createInst(MOVE, AssemblyType.LONGWORD, exp, Register(AssemblyType.LONGWORD, REG.OP1))
+                        self.createInst(ALU, ALUOP.SEX16, finalMovType, aluDest)
+                    else:
+                        self.createInst(MOVE, exp.assemblyType, exp, aluDest)
 
                     if doQuad:
                         # Do a call to the extend function int -> long.
@@ -1123,8 +1132,6 @@ class AssemblerFunction(AssemblyAST):
                             )
                         )
                         self.createInst(STOQ, Register(AssemblyType.LONGWORD, REG.R0), Register(AssemblyType.LONGWORD, REG.R1), result)
-                    else:
-                        self.createInst(MOVE, finalMovType, Register(finalMovType, REG.R7), result)
 
                 case TACZeroExtend():
                     exp = self.fromTACValue(inst.exp)
@@ -1140,8 +1147,6 @@ class AssemblerFunction(AssemblyAST):
 
                     # Store into a register whilst masking it to the input type.
                     self.createInst(MOV, exp, Register(exp.assemblyType, REG.R7))
-                    # Transfer to another register whilst zero extending.
-                    self.createInst(MOV, Register(exp.assemblyType, REG.R7, signExtend=False), Register(finalMovType, REG.R7))
 
                     if doQuad:
                         # Simply write zero on the upper bytes using a CLR instruction.
@@ -1274,7 +1279,7 @@ class AssemblerFunction(AssemblyAST):
 
                     # Retrieve the return value if function is not void and the return value is not 
                     # stored in the stack.
-                    if inst.returnType != TypeSpecifier.VOID.toBaseType() and not self.returnInStack:
+                    if inst.returnType != TypeSpecifier.VOID.toBaseType() and not returnValues.returnedInStack:
                         regArgIndex: int = 0
                         for retVal in returnValues.general:
                             value = retVal.operand
@@ -1562,8 +1567,7 @@ class MOVE(AssemblerInstruction):
             return self.src.name == self.dst.name
         if isinstance(self.src, Register) and isinstance(self.dst, Register):
             return self.src.reg == self.dst.reg \
-                   and not self.src.signExtend and not self.dst.signExtend \
-                   and self.asmbType != AssemblyType.QUADWORD
+                   and self.src.assemblyType == self.dst.assemblyType
         return False
 
     def getOperands(self) -> list[AssemblerOperand]:
@@ -1672,7 +1676,8 @@ class MOV(AssemblerInstruction):
         if isinstance(self.src, Pseudo) and isinstance(self.dst, Pseudo):
             return self.src.name == self.dst.name
         if isinstance(self.src, Register) and isinstance(self.dst, Register):
-            return self.src.reg == self.dst.reg and not self.src.signExtend and not self.dst.signExtend
+            return self.src.reg == self.dst.reg \
+                                   and self.src.assemblyType == self.dst.assemblyType
         return False
 
     def getOperands(self) -> list[AssemblerOperand]:
@@ -1823,6 +1828,8 @@ class ALUOP(enum.Enum):
     ROR     = enum.auto()
     SHLA    = enum.auto()
     SHRA    = enum.auto()
+    SEX8    = enum.auto()
+    SEX16   = enum.auto()
 
     @staticmethod
     def fromBinaryOperator(op: BinaryOperator, valueType: DeclaratorType) -> ALUOP:
@@ -2569,18 +2576,17 @@ class AssemblerOperand(AssemblyAST):
         pass
 
 class Register(AssemblerOperand):
-    def __init__(self, assemblyType: AssemblyType, reg: REG, signExtend: bool = False, parentAST: AssemblyAST | None = None) -> None:
+    def __init__(self, assemblyType: AssemblyType, reg: REG, parentAST: AssemblyAST | None = None) -> None:
         self.reg = reg
-        self.signExtend = signExtend
         super().__init__(assemblyType, parentAST)
 
     def rewriteCoalesced(self, ds: DisjointSet) -> AssemblerOperand:
         new = ds.find(self.reg)
         assert isinstance(new, REG)
-        return self if new == self.reg else Register(self.assemblyType, new, self.signExtend)
+        return self if new == self.reg else Register(self.assemblyType, new)
 
     def createCopy(self) -> Register:
-        return Register(self.assemblyType, self.reg, self.signExtend, self.parent)
+        return Register(self.assemblyType, self.reg, self.parent)
 
     def emitCode(self) -> str:
         ret = f"%{self.reg.value}"
@@ -2590,16 +2596,10 @@ class Register(AssemblerOperand):
                 pass
 
             case AssemblyType.WORD:
-                if self.signExtend:
-                    ret += "'s16"
-                else:
-                    ret += "'u16"
+                ret += "'w"
 
             case AssemblyType.BYTE:
-                if self.signExtend:
-                    ret += "'s8"
-                else:
-                    ret += "'u8"
+                ret += "'b"
 
             case _:
                 raise ValueError(f"Cannot emit code for register {self.reg} with assembly type {self.assemblyType.baseType}")
@@ -2865,42 +2865,12 @@ class RegisterAllocator:
 
         return self._substitutePseudo(intRegisterMap)
 
-    def _isCopy(self, inst: AssemblerInstruction) -> bool:
-        if isinstance(inst, MOV):
-            t = AssemblyType.LONGWORD
-            s = inst.src
-            d = inst.dst
-        elif isinstance(inst, MOVE): 
-            t = inst.asmbType
-            s = inst.src
-            d = inst.dst
-        else: 
-            return False
-        
-        if t != AssemblyType.LONGWORD: 
-            return False
-
-        def isOpOK(o: AssemblerOperand) -> bool:
-            if isinstance(o, Register):
-                # For a MOVE to be coalesced, the registers must not be sign extended or have masks.
-                return not o.signExtend and o.assemblyType == AssemblyType.LONGWORD
-            
-            if isinstance(o, Pseudo):
-                # Pseudos can be coalesced.
-                return True
-            
-            return False
-        
-        return isOpOK(s) and isOpOK(d) 
-
     def _coalesce(self, g: InterferenceGraph) -> DisjointSet:
         coalescedRegs = DisjointSet()
 
         for inst in self.instructions:
-            if not self._isCopy(inst):
+            if not isinstance(inst, (MOV, MOVE)):
                 continue
-
-            assert isinstance(inst, (MOV, MOVE))
 
             if isinstance(inst.src, Pseudo):
                 src = inst.src.name
@@ -3011,13 +2981,12 @@ class RegisterAllocator:
 
             for inst in node.instructions:
                 for live in inst.liveRegisters:
-                    if self._isCopy(inst):
-                        assert isinstance(inst, (MOV, MOVE))
-                        if (isinstance(inst.src, Register) and live == inst.src.reg) or \
-                           (isinstance(inst.src, Pseudo) and live == inst.src.name) \
-                        :
-                            # Skips the edge of a MOV between source and destination.
-                            continue
+                    if isinstance(inst, (MOV, MOVE)) and (
+                        (isinstance(inst.src, Register) and live == inst.src.reg) or \
+                        (isinstance(inst.src, Pseudo) and live == inst.src.name)
+                    ):
+                        # Skips the edge of a MOV between source and destination.
+                        continue
 
                     for upd in inst.getUpdatedOperands():
                         if isinstance(upd, Register) and upd.reg not in UNUSED_REGISTERS:
