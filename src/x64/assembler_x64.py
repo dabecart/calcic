@@ -3680,9 +3680,19 @@ class RegisterAllocator:
 
     def _substitutePseudo(self, registerMap: dict[str, REG]) -> list[AssemblerInstruction]:
         ret: list[AssemblerInstruction] = []
+        lastCommentInst: COMMENT|None = None
+        
         for inst in self.instructions:
+            # Some copy instructions are going to get removed. Do not add their assigned comment.
+            if isinstance(inst, COMMENT):
+                lastCommentInst = inst
+                continue
+
             # Remove instructions which aren't making any change to the result of the code.
             if not inst.replacePseudo(registerMap):
+                if lastCommentInst is not None:
+                    ret.append(lastCommentInst)
+                    lastCommentInst = None
                 ret.append(inst)
         return ret
 
