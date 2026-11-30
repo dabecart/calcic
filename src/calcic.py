@@ -385,10 +385,10 @@ def main() -> None:
             entryPointPath: str = str(libPath / f"build/{arch.name.lower()}/program_entry.o")
             assemblerCommand.insert(1, entryPointPath)
 
-    if args.verbose:
-        if arch == TargetArchitectures.calci32:
-            assemblerCommand.append("-v")
+    if args.verbose >= 2 and arch == TargetArchitectures.calci32:
+        assemblerCommand.append("-v")
 
+    if args.verbose:
         cmd = ' '.join(assemblerCommand)
         print(f"Running assembler: {cmd}")
     
