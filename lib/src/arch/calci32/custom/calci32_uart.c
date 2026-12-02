@@ -75,7 +75,7 @@ int uart_disable(volatile UART_Handler *huart) {
 }
 
 int uart_receive(volatile UART_Handler *huart, uint8_t *buf, const size_t len) {
-    if (huart == NULL || !huart->CTRL.enable) {
+    if (huart == NULL || !huart->CTRL.enable || buf == NULL) {
         return 0;
     }
 
@@ -91,7 +91,7 @@ int uart_receive(volatile UART_Handler *huart, uint8_t *buf, const size_t len) {
 }
 
 int uart_transmit(volatile UART_Handler *huart, const uint8_t *buf, const size_t len) {
-    if (huart == NULL || !huart->CTRL.enable) {
+    if (huart == NULL || !huart->CTRL.enable || buf == NULL) {
         return 0;
     }
 
@@ -101,6 +101,52 @@ int uart_transmit(volatile UART_Handler *huart, const uint8_t *buf, const size_t
     for (size_t counter = 0; counter < len; counter++) {
         // Write the DOUT register.
         huart->DOUT = buf[counter];
+        // The UART starts sending data immediately. Wait for the UART to be idle.
+        while (huart->STATUS.busy) {}
+    }
+
+    return len;
+}
+
+int uart_receiveUntil(volatile UART_Handler *huart, char *buf, const char limiter) {
+    if (huart == NULL || !huart->CTRL.enable || buf == NULL) {
+        return 0;
+    }
+
+    char c;
+    int len = 0;
+
+    for (;;) {
+        // Wait for the RX_READY flag to be set.
+        while (!huart->STATUS.rxReady) {}
+
+        // Store the DIN register in the output buffer.
+        c = (char) huart->DIN;
+        buf[len++] = c;
+
+        if (c == limiter) {
+            break;
+        }
+    }
+
+    return len;
+}
+
+int uart_transmitString(volatile UART_Handler *huart, const char *buf) {
+    if (huart == NULL || !huart->CTRL.enable || buf == NULL || (*buf) == '\0') {
+        return 0;
+    }
+
+    char c;
+    int len = 0;
+
+    // Wait for the UART to be idle: check the BUSY flag.
+    while (huart->STATUS.busy) {}
+
+    while ((c = buf[len]) != '\0') {
+        // Write the DOUT register.
+        huart->DOUT = c;
+        len++;
         // The UART starts sending data immediately. Wait for the UART to be idle.
         while (huart->STATUS.busy) {}
     }

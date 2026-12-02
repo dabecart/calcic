@@ -54,6 +54,8 @@ int uart_disable(volatile UART_Handler *huart);
 
 int uart_receive(volatile UART_Handler *huart, uint8_t *buf, const size_t len);
 int uart_transmit(volatile UART_Handler *huart, const uint8_t *buf, const size_t len);
+int uart_receiveUntil(volatile UART_Handler *huart, char *buf, const char limiter);
+int uart_transmitString(volatile UART_Handler *huart, const char *buf);
 
 int uart_enableIRQ(volatile UART_Handler *huart);
 int uart_disableIRQ(volatile UART_Handler *huart);
