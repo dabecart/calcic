@@ -325,11 +325,20 @@ class AssemblerStaticVariable(AssemblyAST):
         if self.isGlobal:
             ret =  f"\t.globl {self.identifier}\n"
 
-        if len(self.initialization) == 0:
+        allZeroPadding: bool = True
+        zeroPaddingLen: int = 0
+        for init in self.initialization:
+            if isinstance(init, ZeroPaddingInitializer):
+                zeroPaddingLen += init.byteCount
+            else:
+                allZeroPadding = False
+                break
+
+        if allZeroPadding:
             ret +=  "\t.section bss\n"
             ret += f"\t.align {self.assemblyType.alignment}\n"
             ret += f"{self.identifier}:\n"
-            ret += f"\t.zero {self.assemblyType.size}\n"
+            ret += f"\t.zero {zeroPaddingLen}\n"
         else:
             ret +=  "\t.section data\n"
             ret += f"\t.align {self.assemblyType.alignment}\n"

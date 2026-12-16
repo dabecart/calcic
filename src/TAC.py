@@ -98,13 +98,14 @@ class TAC(ABC):
                 self.createChild(TACCopyToOffset, rValue, lValue.value, lValue.offset, insts)
                 return TACBaseOperand(rValue, resultType, insts)
             case TACBitfieldObject():
+                unitMask = (1 << (lValue.unitType.getByteSize() * 8)) - 1
                 # Calculate the mask for the rvalue.
-                bitMask = (1 << lValue.bitWidth) - 1
-                rvalMask = self.createChild(TACValue, True, lValue.unitType, str(bitMask))
+                rValBitMask = ((1 << lValue.bitWidth) - 1) & unitMask
+                rvalMask = self.createChild(TACValue, True, lValue.unitType, str(rValBitMask))
 
                 # Calculate the bitmask for the destination.
-                bitMask = ~(bitMask << lValue.bitOffset)
-                destMask = self.createChild(TACValue, True, lValue.unitType, str(bitMask))
+                destBitMask = (~(rValBitMask << lValue.bitOffset)) & unitMask
+                destMask = self.createChild(TACValue, True, lValue.unitType, str(destBitMask))
                 
                 # Cast the rValue to the unit type.
                 castRValue = self.makeCast(rValue.valueType, rValue, lValue.unitType, insts)
@@ -160,13 +161,14 @@ class TAC(ABC):
                 return TACBaseOperand(castedResult.value, resultType, insts)
 
             case TACDereferencedBitfieldPointer():
+                unitMask = (1 << (lValue.unitType.getByteSize() * 8)) - 1
                 # Calculate the mask for the rvalue.
-                bitMask = (1 << lValue.bitWidth) - 1
-                rvalMask = self.createChild(TACValue, True, lValue.unitType, str(bitMask))
+                rValBitMask = ((1 << lValue.bitWidth) - 1) & unitMask
+                rvalMask = self.createChild(TACValue, True, lValue.unitType, str(rValBitMask))
 
                 # Calculate the bitmask for the destination.
-                bitMask = ~(bitMask << lValue.bitOffset)
-                destMask = self.createChild(TACValue, True, lValue.unitType, str(bitMask))
+                destBitMask = (~(rValBitMask << lValue.bitOffset)) & unitMask
+                destMask = self.createChild(TACValue, True, lValue.unitType, str(destBitMask))
                 
                 # Cast the rValue to the unit type.
                 castRValue = self.makeCast(rValue.valueType, rValue, lValue.unitType, insts)
