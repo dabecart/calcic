@@ -222,7 +222,6 @@ __negation_long:
     .globl __increment_long
 __increment_ulong:
 __increment_long:
-# Pass 1 as second argument to __sum_long.
     inc        %r0
     mov        %r1, %op1
     clr        %op2
@@ -233,7 +232,6 @@ __increment_long:
     .globl __decrement_long
 __decrement_ulong:
 __decrement_long:
-# Pass 1 as second argument to __subtract_long.
     dec        %r0
     mov        %r1, %op1
     clr        %op2
@@ -248,23 +246,23 @@ __logic_left_shift_long:
 # For 32 <= b < 64:    ret_h = a_l << (b - 32),                ret_l = 0
     mov        $32, %op1
     mov        %r2, %op2
-    sub        %r4  # 32 - b -> r4
+    sub        %r4              # 32 - b -> r4
     bles       __logic_left_over_32
     mov        %r1, %op1
-    shl        %r5  # (a_h << b) -> r5
+    shl        %r5              # (a_h << b) -> r5
     mov        %r0, %op1
-    shl        %r6  # (a_l << b) -> r6
+    shl        %r6              # (a_l << b) -> r6
     mov        %r4, %op2
-    shr        %op2  # (a_l >> (32-b)) -> op2
+    shr        %op2             # (a_l >> (32-b)) -> op2
     mov        %r5, %op1
     or         %r1
     mov        %r6, %r0
     ret
 __logic_left_over_32:
     mov        %r4, %op1
-    neg        %op2  # b - 32 -> op2
+    neg        %op2             # b - 32 -> op2
     mov        %r0, %op1
-    shl        %r1  # a_l << (b - 32) -> r1
+    shl        %r1              # a_l << (b - 32) -> r1
     clr        %r0
     ret
 
@@ -274,23 +272,23 @@ __logic_right_shift_ulong:
 # For 32 <= b < 64:    ret_h = 0,          ret_l = a_h >> (b - 32)
     mov        $32, %op1
     mov        %r2, %op2
-    sub        %r4  # 32 - b -> r4
+    sub        %r4              # 32 - b -> r4
     bles       __logic_right_over_32
     mov        %r0, %op1
-    shr        %r5  # (a_l >> b) -> r5
+    shr        %r5              # (a_l >> b) -> r5
     mov        %r1, %op1
-    shr        %r6  # (a_h >> b) -> r6
+    shr        %r6              # (a_h >> b) -> r6
     mov        %r4, %op2
-    shl        %op2  # (a_h << (32-b)) -> op2
+    shl        %op2             # (a_h << (32-b)) -> op2
     mov        %r5, %op1
     or         %r0
     mov        %r6, %r1
     ret
 __logic_right_over_32:
     mov        %r4, %op1
-    neg        %op2  # b - 32 -> op2
+    neg        %op2             # b - 32 -> op2
     mov        %r1, %op1
-    shr        %r0  # a_h >> (b - 32) -> r0
+    shr        %r0              # a_h >> (b - 32) -> r0
     clr        %r1
     ret
 
@@ -406,7 +404,7 @@ __multiplication_long_check_second:
     # b < 0 -> r5
     mov %r3, %op1
     sfns %r5
-    bfnr __multiplication_long_unsigned_mult
+    bfnr __multiplication_long_sign_flip
     # If b < 0, b = -b
     not %r3
     mov %r2, %op1
@@ -416,12 +414,12 @@ __multiplication_long_check_second:
     clr %op2
     addc %r3
 
+__multiplication_long_sign_flip:
     # r4 xor r5 -> r10
     mov %r4, %op1
     mov %r5, %op2
     xor %r10
 
-__multiplication_long_unsigned_mult:
     fun __multiplication_ulong
 
     # Change the result's sign if only a or b were negative.
@@ -544,7 +542,7 @@ __division_long_check_second:
     # b < 0 -> r5
     mov %r3, %op1
     sfns %r5
-    bfnr __division_long_unsigned_mult
+    bfnr __division_long_sign_flip
     # If b < 0, b = -b
     not %r3
     mov %r2, %op1
@@ -554,12 +552,12 @@ __division_long_check_second:
     clr %op2
     addc %r3
 
+__division_long_sign_flip:
     # r4 xor r5 -> r10
     mov %r4, %op1
     mov %r5, %op2
     xor %r10
 
-__division_long_unsigned_mult:
     fun __division_ulong
 
     # Change the result's sign if only a or b were negative.
@@ -592,7 +590,7 @@ __modulus_long_check_second:
     # b < 0 -> r5
     mov %r3, %op1
     sfns %r5
-    bfnr __modulus_long_unsigned_mult
+    bfnr __modulus_long_sign_flip
     # If b < 0, b = -b
     not %r3
     mov %r2, %op1
@@ -602,12 +600,12 @@ __modulus_long_check_second:
     clr %op2
     addc %r3
 
+__modulus_long_sign_flip:
     # r4 xor r5 -> r10
     mov %r4, %op1
     mov %r5, %op2
     xor %r10
 
-__modulus_long_unsigned_mult:
     fun __modulus_ulong
 
     # Change the result's sign if only a or b were negative.

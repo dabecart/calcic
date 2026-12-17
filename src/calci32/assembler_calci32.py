@@ -837,14 +837,19 @@ class AssemblerFunction(AssemblyAST):
                     exp2: AssemblerOperand = self.fromTACValue(inst.exp2)
                     dest: AssemblerOperand = self.fromTACValue(inst.result)
 
-                    if AssemblyType.QUADWORD in (exp1.assemblyType, exp2.assemblyType, dest.assemblyType):
+                    if exp1.assemblyType == AssemblyType.QUADWORD:
                         # For long/unsigned long operations, make the call to the included long functions. These 
                         # functions are written in C, compiled separately and linked to all calci32 programs. 
                         # Source code can be found at /lib/src/arch/calci32/long.c
                         # Therefore, all long operations are taken as function calls. ABI must be followed.
 
                         self.createInst(MOVQ, exp1, Register(AssemblyType.LONGWORD, REG.R0), Register(AssemblyType.LONGWORD, REG.R1))
-                        self.createInst(MOVQ, exp2, Register(AssemblyType.LONGWORD, REG.R2), Register(AssemblyType.LONGWORD, REG.R3))
+
+                        if exp2.assemblyType == AssemblyType.QUADWORD:
+                            self.createInst(MOVQ, exp2, Register(AssemblyType.LONGWORD, REG.R2), Register(AssemblyType.LONGWORD, REG.R3))
+                        else:
+                            # For bitshift operations, in which the second argument is a byte.
+                            self.createInst(MOV, exp2, Register(AssemblyType.LONGWORD, REG.R2))
 
                         retType: str
                         if inst.exp1.valueType.isSigned():
@@ -1167,6 +1172,14 @@ class AssemblerFunction(AssemblyAST):
                 case TACTruncate():
                     exp = self.fromTACValue(inst.exp)
                     result = self.fromTACValue(inst.result)
+
+                    if exp.assemblyType == AssemblyType.QUADWORD:
+                        # Move the quad down to a longword.
+                        # Set doOnlyLowOp to TRUE as we don't care about the high value store.
+                        self.createInst(MOVQ, exp, 
+                                        Register(AssemblyType.LONGWORD, REG.R7), 
+                                        Register(AssemblyType.LONGWORD, REG.R7), True)
+                        exp = Register(AssemblyType.LONGWORD, REG.R7)
 
                     # Store into a register whilst masking.
                     self.createInst(MOV, exp, Register(result.assemblyType, REG.R7))
@@ -1710,12 +1723,14 @@ class MOV(AssemblerInstruction):
 # MOVQ does not exist as a single instruction. This virtual instruction is used to move quad data 
 # from memory to different registers.
 class MOVQ(AssemblerInstruction):
-    def __init__(self, src: AssemblerOperand, dstLow: Register, dstHigh: Register, 
+    def __init__(self, src: AssemblerOperand, dstLow: Register, dstHigh: Register,
+                 doOnlyLowOp: bool = False, 
                  parentAST: AssemblyAST | None = None) -> None:
 
         self.src = src
         self.dstLow = dstLow
         self.dstHigh = dstHigh
+        self.doOnlyLowOp = doOnlyLowOp
 
         if not isinstance(dstLow, Register) or not isinstance(dstHigh, Register):
             raise ValueError("Cannot create a MOVQ without register destinations")
@@ -1725,16 +1740,26 @@ class MOVQ(AssemblerInstruction):
     def mapOperands(self, fn):
         self.src = fn(self.src)
         self.dstLow = fn(self.dstLow)
-        self.dstHigh = fn(self.dstHigh)
+        if not self.doOnlyLowOp:
+            self.dstHigh = fn(self.dstHigh)
 
     def getOperands(self) -> list[AssemblerOperand]:
-        return [self.src, self.dstLow, self.dstHigh]
+        ret = [self.src, self.dstLow]
+        if not self.doOnlyLowOp:
+            ret += [self.dstHigh]
+        return ret
 
     def getUsedOperands(self) -> list[AssemblerOperand]:
-        return [self.src] + self.getAddressedRegisters(self.src, self.dstLow, self.dstHigh)
+        ret = [self.src] + self.getAddressedRegisters(self.src, self.dstLow)
+        if not self.doOnlyLowOp:
+            ret += self.getAddressedRegisters(self.dstHigh)
+        return ret
 
     def getUpdatedOperands(self) -> list[AssemblerOperand]:
-        return [self.dstLow, self.dstHigh]
+        ret = [self.dstLow, self.dstHigh]
+        if not self.doOnlyLowOp:
+            ret += [self.dstHigh]
+        return ret
 
     def secondPass(self):
         self.src = self.convertFromPseudo(self.src)
@@ -1746,10 +1771,13 @@ class MOVQ(AssemblerInstruction):
             high = self.src.createCopy()
             high.offset += 4
 
-            dividedInstructions = [
-                self.createChild(MOVE, AssemblyType.LONGWORD, low, self.dstLow),
-                self.createChild(MOVE, AssemblyType.LONGWORD, high, self.dstHigh)
-            ]
+            dividedInstructions = [self.createChild(MOVE, AssemblyType.LONGWORD, low, self.dstLow)]
+
+            if not self.doOnlyLowOp:
+                dividedInstructions.append(
+                    self.createChild(MOVE, AssemblyType.LONGWORD, high, self.dstHigh)
+                )
+
             return "".join([inst.emitCode() for inst in dividedInstructions])
 
         elif isinstance(self.src, Immediate):
@@ -1760,13 +1788,16 @@ class MOVQ(AssemblerInstruction):
             low = self.createConstant(TypeSpecifier.UINT, lowVal)
             high = self.createConstant(TypeSpecifier.UINT, highVal)
 
-            dividedInstructions = [
-                self.createChild(MOVE, AssemblyType.LONGWORD, low, self.dstLow),
-                self.createChild(MOVE, AssemblyType.LONGWORD, high, self.dstHigh)
-            ]
+            dividedInstructions = [self.createChild(MOVE, AssemblyType.LONGWORD, low, self.dstLow)]
+
+            if not self.doOnlyLowOp:
+                dividedInstructions.append(
+                    self.createChild(MOVE, AssemblyType.LONGWORD, high, self.dstHigh)
+                )
+
             return "".join([inst.emitCode() for inst in dividedInstructions])
 
-        raise ValueError()
+        raise ValueError(f"Error on {self.print()}")
 
     def print(self) -> str:
         return f"Movq({self.src}, {self.dstLow}, {self.dstHigh})\n"
