@@ -89,6 +89,12 @@ def main() -> None:
     argParser.add_argument("--nostdlib",
                            help="Do not include the calcic libc to the generated program.",
                            action="store_true")
+    argParser.add_argument("-T",
+                           help="Use a linker <FILE> to describe the layout of the program.",
+                           type=str,
+                           default=None,
+                           metavar="FILE",
+                           dest="layout")
 
     # Test options.
     argParser.add_argument('--lex',
@@ -369,6 +375,8 @@ def main() -> None:
 
     if args.generate_object:
         assemblerCommand.append("-c")
+    if args.layout:
+        assemblerCommand += ["-T", args.layout]
     if args.library:
         for lib in args.library:
             assemblerCommand.append("-l")
