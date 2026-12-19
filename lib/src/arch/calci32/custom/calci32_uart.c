@@ -8,9 +8,8 @@
 
 #include <calci32_uart.h>
 #include <calci32_irq.h>
-#include <stddef.h>
 
-// External definition found in <uart.h>
+// External definition found in <calci32_uart.h>.
 volatile UART_Handler *huart0 = (volatile UART_Handler*) 0x02000000;
 void (*UART_IRQ_RxFinishedCallback)(volatile UART_Handler *huart) = NULL;
 void (*UART_IRQ_TxFinishedCallback)(volatile UART_Handler *huart) = NULL;

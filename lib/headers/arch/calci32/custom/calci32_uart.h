@@ -61,7 +61,7 @@ int uart_receiveIRQ(volatile UART_Handler *huart, uint8_t *buf, const size_t len
 int uart_transmitIRQ(volatile UART_Handler *huart, const uint8_t *buf, const size_t len);
 
 // Main UART handler declaration. Use as a parameter for the functions above.
-volatile extern UART_Handler *huart0;
+extern volatile UART_Handler *huart0;
 
 extern void (*UART_IRQ_RxFinishedCallback)(volatile UART_Handler *huart);
 extern void (*UART_IRQ_TxFinishedCallback)(volatile UART_Handler *huart);

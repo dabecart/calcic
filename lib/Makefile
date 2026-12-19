@@ -26,9 +26,11 @@ BUILD_DIR 	:= build/$(ARCH)
 ifeq ($(ARCH),calci32)
 # Temporary explicit list of compilable files for calci32
 SRCS := \
-	$(SRC_DIR)/arch/calci32/custom/calci32_long.s \
-	$(SRC_DIR)/arch/calci32/custom/calci32_uart.c \
-	$(SRC_DIR)/arch/calci32/custom/calci32_irq.c \
+	$(SRC_DIR)/arch/calci32/custom/calci32_long.s 	\
+	$(SRC_DIR)/arch/calci32/custom/calci32_uart.c 	\
+	$(SRC_DIR)/arch/calci32/custom/calci32_gpio.c 	\
+	$(SRC_DIR)/arch/calci32/custom/calci32_timer.c	\
+	$(SRC_DIR)/arch/calci32/custom/calci32_irq.c  	\
 	$(SRC_DIR)/arch/calci32/custom/calci32_cpu.c
 else
 # Find .c files in src/, including src/arch/$(ARCH)/ but excluding other arch folders
