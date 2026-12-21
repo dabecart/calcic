@@ -201,7 +201,7 @@ def main() -> None:
         """
         try:
             tokens = lexer.lex(preprocessedOutput)
-            if args.verbose >= 2:
+            if args.verbose >= 4:
                 print(f"Tokens:\n{tokens}\n")
         except Exception as e:
             os.remove(preprocessedOutput)

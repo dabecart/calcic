@@ -37,6 +37,10 @@ class ClassifiedFuncArgs:
     # Arguments stored in the stack.
     stack: list[FunctionValue]   = field(default_factory=list)
 
+    def getStackByteLen(self) -> int:
+        # System V x64: each stack entry uses 8 bytes.
+        return 8 * len(self.stack)
+
 @dataclass
 class ClassifiedReturnValues:
     # Integer type return values stored in registers.
@@ -723,6 +727,22 @@ class AssemblerFunction(AssemblyAST):
             sse = doubleRegisterArgs
         )
 
+    # Binds a named parameter that arrived in registers of a variadic function.
+    def bindVariadicRegArg(self, value: AssemblerOperand, asmbType: AssemblyType, saveOffset: int):
+        if isinstance(value, Pseudo):
+            # A pseudo (scalar) can live directly in the Register Save Area.
+            Memory.stackVariables[value.name] = Memory(
+                value.assemblyType, REG.BP, saveOffset, value.parent)
+        elif isinstance(value, PseudoMemory):
+            # A pseudo memory (struct/union piece) is copied into a contiguous local. 
+            # value.offset places each piece correctly, and the local is allocated once for the 
+            # whole struct.
+            self.instructions.extend(
+                self.copyBytes(Memory(asmbType, REG.BP, saveOffset), value, asmbType)
+            )
+        else:
+            raise ValueError(f"Unexpected variadic argument operand: {value}")
+
     def firstPass(self):
         # Is the return value passed from the stack?
         self.returnInStack = \
@@ -794,22 +814,12 @@ class AssemblerFunction(AssemblyAST):
                     # Manually convert the TACValues to Memory objects pointing to the Register Save 
                     # Area.
                     regSaveAreaOffset = INT_REG_SAVE_AREA_OFFSET[reg]
-                    if isinstance(value, Pseudo):
-                        newMem = Memory(value.assemblyType, REG.BP, regSaveAreaOffset, value.parent)
-                        Memory.stackVariables[value.name] = newMem
-                        value = newMem.createCopy()
-                    elif isinstance(value, PseudoMemory):
-                        newMem = Memory(value.assemblyType, REG.BP, regSaveAreaOffset, value.parent)
-                        Memory.stackVariables[value.name] = newMem
-                        base = newMem.createCopy()
-                        value = Memory(value.assemblyType, REG.BP, base.offset + value.offset, value.parent)
-                    else:
-                        raise ValueError()
-
-                if movAsmbType.baseType == AssemblyBaseType.BYTEARRAY:
-                    self.instructions.extend(self.copyBytesFromRegister(reg, value, movAsmbType.size))
+                    self.bindVariadicRegArg(value, movAsmbType, regSaveAreaOffset)
                 else:
-                    self.createInst(MOV, movAsmbType, Register(movAsmbType, reg), value)
+                    if movAsmbType.baseType == AssemblyBaseType.BYTEARRAY:
+                        self.instructions.extend(self.copyBytesFromRegister(reg, value, movAsmbType.size))
+                    else:
+                        self.createInst(MOV, movAsmbType, Register(movAsmbType, reg), value)
 
             for funcArg, reg in zip(self.classifiedArgs.sse, SSE_REG_ORDER):
                 funcArg.associatedReg = reg
@@ -819,17 +829,7 @@ class AssemblerFunction(AssemblyAST):
 
                 if self.function.isVariadic:
                     regSaveAreaOffset = DOUBLE_REG_SAVE_AREA_OFFSET[reg]
-                    if isinstance(value, Pseudo):
-                        newMem = Memory(value.assemblyType, REG.BP, regSaveAreaOffset, value.parent)
-                        Memory.stackVariables[value.name] = newMem
-                        value = newMem.createCopy()
-                    elif isinstance(value, PseudoMemory):
-                        newMem = Memory(value.assemblyType, REG.BP, regSaveAreaOffset, value.parent)
-                        Memory.stackVariables[value.name] = newMem
-                        base = newMem.createCopy()
-                        value = Memory(value.assemblyType, REG.BP, base.offset + value.offset, value.parent)
-                    else:
-                        raise ValueError()
+                    self.bindVariadicRegArg(value, movAsmbType, regSaveAreaOffset)
 
                 self.createInst(MOV, movAsmbType, Register(movAsmbType, reg), value)
 
@@ -1571,8 +1571,9 @@ class AssemblerFunction(AssemblyAST):
 
                 # - gp_offset: General Purpose Offset. Calculated from the number of integer 
                 # arguments that are passed.
+                regsUsed = (1 if self.returnInStack else 0) + len(self.classifiedArgs.general)
                 gp_offset_value = self.fromTACValue(TACValue(
-                    True, TypeSpecifier.UINT.toBaseType(), str(len(self.classifiedArgs.general) * 8)))
+                    True, TypeSpecifier.UINT.toBaseType(), str(regsUsed * 8)))
                 self.createInst(MOV, AssemblyType.LONGWORD, gp_offset_value, gp_offset)
 
                 # - fp_offset: Floating Point Offset. Calculated from the number of double arguments
@@ -1582,13 +1583,10 @@ class AssemblerFunction(AssemblyAST):
                     True, TypeSpecifier.UINT.toBaseType(), str(48 + len(self.classifiedArgs.sse) * 16)))
                 self.createInst(MOV, AssemblyType.LONGWORD, fp_offset_value, fp_offset)
 
-                # - overflow_arg_area: Where stack arguments reside (rbp + 16).
+                # - overflow_arg_area: Where stack arguments reside (rbp + 16 + size of named
+                # arguments which spill to the stack).
                 self.createInst(LEA, 
-                                Memory(AssemblyType.QUADWORD, REG.BP, 16), 
-                                Register(AssemblyType.QUADWORD, REG.DX))
-                self.createInst(MOV, 
-                                AssemblyType.QUADWORD, 
-                                Register(AssemblyType.QUADWORD, REG.DX), 
+                                Memory(AssemblyType.QUADWORD, REG.BP, 16 + self.classifiedArgs.getStackByteLen()), 
                                 overflow_arg_area)
 
                 # - reg_save_area. If the return is not stored in the address, points to rbp - 176.
@@ -1596,12 +1594,7 @@ class AssemblerFunction(AssemblyAST):
                 save_area_offset = -184 if self.returnInStack else -176
                 self.createInst(LEA, 
                                 Memory(AssemblyType.QUADWORD, REG.BP, save_area_offset), 
-                                Register(AssemblyType.QUADWORD, REG.R11))
-                self.createInst(MOV, 
-                                AssemblyType.QUADWORD, 
-                                Register(AssemblyType.QUADWORD, REG.R11), 
                                 reg_save_area)
-
 
             case TACBuiltIn_va_arg():
                 # Remember, param_ap is the address of the va_list.
@@ -3494,7 +3487,7 @@ class RegisterAllocator:
             coalescedRegs = self._coalesce(interferenceGraph_int)
             if coalescedRegs.nothingWasCoalesced():
                 break
-            self.instructions = [i for i in self.instructions if not i.rewriteCoalesced(coalescedRegs)]
+            self.instructions = self._rewriteCoalesced(coalescedRegs)
 
         interferenceGraph_int.calculateSpillCosts(self.instructions, self.excludedPseudo)
         interferenceGraph_int.colorGraph()
@@ -3505,7 +3498,7 @@ class RegisterAllocator:
             coalescedRegs = self._coalesce(interferenceGraph_sse)
             if coalescedRegs.nothingWasCoalesced():
                 break
-            self.instructions = [i for i in self.instructions if not i.rewriteCoalesced(coalescedRegs)]
+            self.instructions = self._rewriteCoalesced(coalescedRegs)
 
         interferenceGraph_sse.calculateSpillCosts(self.instructions, self.excludedPseudo)
         interferenceGraph_sse.colorGraph()
@@ -3687,23 +3680,11 @@ class RegisterAllocator:
 
         return registerMap, calleeSavedRegisters
 
-    def _substitutePseudo(self, registerMap: dict[str, REG]) -> list[AssemblerInstruction]:
-        ret: list[AssemblerInstruction] = []
-        lastCommentInst: COMMENT|None = None
-        
-        for inst in self.instructions:
-            # Some copy instructions are going to get removed. Do not add their assigned comment.
-            if isinstance(inst, COMMENT):
-                lastCommentInst = inst
-                continue
+    def _rewriteCoalesced(self, coalescedRegs: DisjointSet) -> list[AssemblerInstruction]:
+        return [inst for inst in self.instructions if not inst.rewriteCoalesced(coalescedRegs)]
 
-            # Remove instructions which aren't making any change to the result of the code.
-            if not inst.replacePseudo(registerMap):
-                if lastCommentInst is not None:
-                    ret.append(lastCommentInst)
-                    lastCommentInst = None
-                ret.append(inst)
-        return ret
+    def _substitutePseudo(self, registerMap: dict[str, REG]) -> list[AssemblerInstruction]:
+        return [inst for inst in self.instructions if not inst.replacePseudo(registerMap)]
 
 class DisjointSet:
     def __init__(self) -> None:

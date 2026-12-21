@@ -1,7 +1,7 @@
 """
-assembler_calci.py
+assembler_calci32.py
 
-Converts the TAC into CALCI assembly language. 
+Converts the TAC into CALCI32 assembly language. 
 
 calcic. Written by @dabecart, 2026.
 """
@@ -531,15 +531,16 @@ class REG(enum.Enum):
     R3      = "r3"  # 4th parameter.
     R4      = "r4"  # 5th parameter.
     R5      = "r5"  # 6th parameter.
-    R6      = "r6"
-    R7      = "r7"  # Fix-up register. Used in first pass.
-    R8      = "r8"  # Fix-up register. Used in second pass.
-    R9      = "r9"  # Fix-up register. Used in second pass.
+    R6      = "r6"  # Used during the first pass as intermediary registers. It gets coalesced.
+    R7      = "r7"  # Used during the first pass as intermediary registers. It gets coalesced.
+    R8      = "r8"  # Fix-up register. Used in the second pass as intermediary register. Doesn't get coalesced.
+    R9      = "r9"  # Fix-up register. Used in the second pass as intermediary register. Doesn't get coalesced.
     # Callee-saved registers. 
     R10     = "r10"
     R11     = "r11"
     RSP     = "rsp"
     RSB     = "rsb"
+    # Special registers.
     OP1     = "op1"
     OP2     = "op2"
 
@@ -670,6 +671,22 @@ class AssemblerFunction(AssemblyAST):
             general = regArgs 
         )
 
+    # Binds a named parameter that arrived in registers of a variadic function.
+    def bindVariadicRegArg(self, value: AssemblerOperand, asmbType: AssemblyType, saveOffset: int):
+        if isinstance(value, Pseudo):
+            # A pseudo (scalar) can live directly in the Register Save Area.
+            Memory.stackVariables[value.name] = Memory(
+                value.assemblyType, REG.RSB, saveOffset, value.parent)
+        elif isinstance(value, PseudoMemory):
+            # A pseudo memory (struct/union piece) is copied into a contiguous local. 
+            # value.offset places each piece correctly, and the local is allocated once for the 
+            # whole struct.
+            self.instructions.extend(
+                self.copyBytes(Memory(asmbType, REG.RSB, saveOffset), value, asmbType)
+            )
+        else:
+            raise ValueError(f"Unexpected variadic argument operand: {value}")
+
     def firstPass(self):
         # Is the return value passed from the stack?
         self.returnInStack = \
@@ -677,13 +694,29 @@ class AssemblerFunction(AssemblyAST):
             AssemblyType.fromTAC(self.function.funDecl.typeId.returnDeclarator). \
             members[0].classType == AssemblyClassType.MEMORY
 
-        # If the function is variadic, dump all registers into a "Register Save Area".
-        if self.function.isVariadic:
-            raise ValueError()
+        # If the function is variadic, dump all registers into a "Register Save Area". Do this only
+        # if the function is not crude.
+        if self.function.isVariadic and not self.function.funDecl.attributes.crude:
+            # 24 bytes for registers (6x32-bit). Add 4 bytes if the return address is stored in the 
+            # stack.
+            registerSaveOffset = -28 if self.returnInStack else -24
+            Memory.restartStackVariables(registerSaveOffset)
+
+            # Links the offset of each register in the Register Save Area.
+            REG_SAVE_AREA_OFFSET: dict[REG, int] = {}
+
+            for reg in REG_ORDER:
+                REG_SAVE_AREA_OFFSET[reg] = registerSaveOffset
+
+                self.createInst(MOVE,
+                                AssemblyType.LONGWORD,
+                                Register(AssemblyType.LONGWORD, reg),
+                                Memory(AssemblyType.LONGWORD, REG.RSB, registerSaveOffset))
+                registerSaveOffset += 4
         else:
             # Restart the stack to calculate the right offset.
             # If the return value is stored in the stack, its address will be the first stack variable.
-            Memory.restartStackVariables(-8 if self.returnInStack else 0)
+            Memory.restartStackVariables(-4 if self.returnInStack else 0)
 
         # Create the variables used as arguments. These will be stored in the stack in the same 
         # order they appear in the argument list.
@@ -698,7 +731,7 @@ class AssemblerFunction(AssemblyAST):
                 self.createInst(MOVE, 
                                 AssemblyType.LONGWORD,
                                 Register(AssemblyType.LONGWORD, REG.R0), 
-                                Memory(AssemblyType.LONGWORD, REG.RSB, -8))
+                                Memory(AssemblyType.LONGWORD, REG.RSB, -4))
 
             # The order of arguments is: R0 to R5 and then stack (pushed in reversed order).
             # Do not use R0 if the return value is stored in the stack.
@@ -708,19 +741,27 @@ class AssemblerFunction(AssemblyAST):
                 movAsmbType = funcArg.asmbType
 
                 if self.function.isVariadic:
-                    raise ValueError()
+                    # Arguments are pushed onto the stack as they appear in the argument list. When the
+                    # function is variadic, all registers are already pushed onto the stack in the 
+                    # Register Save Area, so there's no need to push them twice.
+                    # Manually convert the TACValues to Memory objects pointing to the Register Save 
+                    # Area.
+                    regSaveAreaOffset = REG_SAVE_AREA_OFFSET[REG_ORDER[regArgIndex]]
+                    self.bindVariadicRegArg(value, movAsmbType, regSaveAreaOffset)
+                else:
+                    if movAsmbType.baseType == AssemblyBaseType.BYTEARRAY:
+                        self.instructions.extend(self.copyBytesFromRegister(REG_ORDER[regArgIndex], value, movAsmbType.size))
+                    elif movAsmbType.baseType == AssemblyBaseType.QUADWORD:
+                        self.createInst(STOQ, 
+                                        Register(AssemblyType.LONGWORD, REG_ORDER[regArgIndex]), 
+                                        Register(AssemblyType.LONGWORD, REG_ORDER[regArgIndex+1]), 
+                                        value)
+                    else:
+                        self.createInst(MOVE, movAsmbType, Register(movAsmbType, REG_ORDER[regArgIndex]), value)
 
-                if movAsmbType.baseType == AssemblyBaseType.BYTEARRAY:
-                    self.instructions.extend(self.copyBytesFromRegister(REG_ORDER[regArgIndex], value, movAsmbType.size))
-                    regArgIndex += 1
-                elif movAsmbType.baseType == AssemblyBaseType.QUADWORD:
-                    self.createInst(STOQ, 
-                                    Register(AssemblyType.LONGWORD, REG_ORDER[regArgIndex]), 
-                                    Register(AssemblyType.LONGWORD, REG_ORDER[regArgIndex+1]), 
-                                    value)
+                if movAsmbType.baseType == AssemblyBaseType.QUADWORD:
                     regArgIndex += 2
                 else:
-                    self.createInst(MOVE, movAsmbType, Register(movAsmbType, REG_ORDER[regArgIndex]), value)
                     regArgIndex += 1
 
             # The arguments in the stack start at Stack(8). From then on, add in groups of four.
@@ -849,7 +890,7 @@ class AssemblerFunction(AssemblyAST):
                             self.createInst(MOVQ, exp2, Register(AssemblyType.LONGWORD, REG.R2), Register(AssemblyType.LONGWORD, REG.R3))
                         else:
                             # For bitshift operations, in which the second argument is a byte.
-                            self.createInst(MOV, exp2, Register(AssemblyType.LONGWORD, REG.R2))
+                            self.createInst(MOVE, AssemblyType.LONGWORD, exp2, Register(AssemblyType.LONGWORD, REG.R2))
 
                         retType: str
                         if inst.exp1.valueType.isSigned():
@@ -882,8 +923,8 @@ class AssemblerFunction(AssemblyAST):
                             self.createInst(MOVE, dest.assemblyType, Register(AssemblyType.LONGWORD, REG.R0), dest)
 
                     else:
-                        # Move exp1 to R7. Do this as the operations below would surely overwrite OP1.
-                        self.createInst(MOVE, exp1.assemblyType, exp1, Register(exp1.assemblyType, REG.R7))
+                        # Move exp1 to OP1.
+                        self.createInst(MOVE, exp1.assemblyType, exp1, Register(exp1.assemblyType, REG.OP1))
                         # Move exp2 to OP2.
                         if exp2.assemblyType == AssemblyType.QUADWORD:
                             # exp2 can be a quad being used as argument for an integer operation without promotion (like
@@ -891,8 +932,6 @@ class AssemblerFunction(AssemblyAST):
                             self.createInst(MOVE, AssemblyType.LONGWORD, exp2, Register(exp2.assemblyType, REG.OP2))
                         else:
                             self.createInst(MOVE, exp2.assemblyType, exp2, Register(exp2.assemblyType, REG.OP2))
-                        # Move R7 to OP1.
-                        self.createInst(MOVE, exp1.assemblyType, Register(exp1.assemblyType, REG.R7), Register(exp1.assemblyType, REG.OP1))
 
                         match inst.operator:
                             case BinaryOperator.MODULUS:
@@ -901,13 +940,13 @@ class AssemblerFunction(AssemblyAST):
                                 elif inst.result.valueType.isSigned():
                                     # Save the high result, which is the one that stores the modulus. 
                                     # You need to pass a dummy register value.
-                                    self.createInst(ALU, ALUOP.SDIV, dest.assemblyType, Register(dest.assemblyType, REG.R7), dest)
+                                    self.createInst(ALU, ALUOP.SDIV, dest.assemblyType, Register(dest.assemblyType, REG.R8), dest)
                                 else:
-                                    self.createInst(ALU, ALUOP.UDIV, dest.assemblyType, Register(dest.assemblyType, REG.R7), dest)
+                                    self.createInst(ALU, ALUOP.UDIV, dest.assemblyType, Register(dest.assemblyType, REG.R8), dest)
 
                             case BinaryOperator.GREATER_THAN | BinaryOperator.GREATER_OR_EQUAL | \
-                                BinaryOperator.LESS_THAN    | BinaryOperator.LESS_OR_EQUAL    | \
-                                BinaryOperator.EQUAL        | BinaryOperator.NOT_EQUAL:
+                                 BinaryOperator.LESS_THAN    | BinaryOperator.LESS_OR_EQUAL    | \
+                                 BinaryOperator.EQUAL        | BinaryOperator.NOT_EQUAL:
 
                                 if inst.result.valueType.isDecimal():
                                     raise ValueError()
@@ -954,12 +993,10 @@ class AssemblerFunction(AssemblyAST):
                         self.createInst(BRANCH, ConditionCode.EQUAL, inst.target)
 
                     else:
-                        # Move condition to R7.
-                        self.createInst(MOV, cond, Register(cond.assemblyType, REG.R7))
+                        # Move condition to OP1.
+                        self.createInst(MOVE, cond.assemblyType, cond, Register(cond.assemblyType, REG.OP1))
                         # Move value to OP2.
-                        self.createInst(MOV, val, Register(val.assemblyType, REG.OP2))
-                        # Move R7 to OP1.
-                        self.createInst(MOV, Register(cond.assemblyType, REG.R7), Register(cond.assemblyType, REG.OP1))
+                        self.createInst(MOVE, val.assemblyType, val, Register(val.assemblyType, REG.OP2))
                         self.createInst(ALU, ALUOP.SUB, cond.assemblyType)
 
                         if inst.condition.valueType.isDecimal():
@@ -988,8 +1025,9 @@ class AssemblerFunction(AssemblyAST):
                         self.createInst(BRANCH, ConditionCode.EQUAL, inst.target)
 
                     else:
-                        # Move condition to R7, this will set the zero flag.
-                        self.createInst(MOVE, cond.assemblyType, cond, Register(cond.assemblyType, REG.R7))
+                        # This move cannot be pruned as it is used to update the flags. Move condition to OP1, this will 
+                        # set the zero flag and won't interfere with other registers during coalescing.
+                        self.createInst(MOVE, cond.assemblyType, cond, Register(cond.assemblyType, REG.OP1))
 
                         if inst.condition.valueType.isDecimal():
                             raise ValueError()
@@ -1017,8 +1055,9 @@ class AssemblerFunction(AssemblyAST):
                         self.createInst(BRANCH, ConditionCode.NOT_EQUAL, inst.target)
 
                     else:
-                        # Move condition to R7, this will set the zero flag.
-                        self.createInst(MOVE, cond.assemblyType, cond, Register(cond.assemblyType, REG.R7))
+                        # This move cannot be pruned as it is used to update the flags. Move condition to OP1, this will 
+                        # set the zero flag and won't interfere with other registers during coalescing.
+                        self.createInst(MOVE, cond.assemblyType, cond, Register(cond.assemblyType, REG.OP1))
 
                         if inst.condition.valueType.isDecimal():
                             raise ValueError()
@@ -1035,10 +1074,10 @@ class AssemblerFunction(AssemblyAST):
                     self.createInst(MOVE,
                                     AssemblyType.LONGWORD, 
                                     self.fromTACValue(inst.src),
-                                    Register(AssemblyType.LONGWORD, REG.R7))
+                                    Register(AssemblyType.LONGWORD, REG.R6))
 
                     dst = self.fromTACValue(inst.dst)
-                    src = Memory(dst.assemblyType, REG.R7, 0)
+                    src = Memory(dst.assemblyType, REG.R6, 0)
                     movInstructions = self.copyBytes(src, dst, dst.assemblyType)
                     self.instructions.extend(movInstructions)
 
@@ -1046,10 +1085,10 @@ class AssemblerFunction(AssemblyAST):
                     self.createInst(MOVE, 
                                     AssemblyType.LONGWORD,
                                     self.fromTACValue(inst.dst), 
-                                    Register(AssemblyType.LONGWORD, REG.R7))
+                                    Register(AssemblyType.LONGWORD, REG.R6))
                     
                     src = self.fromTACValue(inst.src)
-                    dst = Memory(src.assemblyType, REG.R7, 0)
+                    dst = Memory(src.assemblyType, REG.R6, 0)
                     movInstructions = self.copyBytes(src, dst, src.assemblyType)
                     self.instructions.extend(movInstructions)
 
@@ -1072,30 +1111,30 @@ class AssemblerFunction(AssemblyAST):
                     pointer = self.fromTACValue(inst.pointer)
                     index = self.fromTACValue(inst.index)
 
-                    # Move the base address to R7.
+                    # Move the base address to R6.
                     self.createInst(MOVE, 
                                     AssemblyType.LONGWORD, 
                                     pointer, 
-                                    Register(AssemblyType.LONGWORD, REG.R7))
+                                    Register(AssemblyType.LONGWORD, REG.R6))
 
                     if isinstance(index, Immediate):
                         # The index is a constant and so is the scale. Calculate it during compilation.
                         byteOffset = int(index.value.constantValue) * inst.scale
                         self.createInst(OFS, 
-                                        Memory(AssemblyType.LONGWORD, REG.R7, byteOffset), 
+                                        Memory(AssemblyType.LONGWORD, REG.R6, byteOffset), 
                                         self.fromTACValue(inst.dst))
                     else:
                         # The index is a variable, load it into a register.
                         self.createInst(MOVE, 
                                         index.assemblyType, 
                                         index, 
-                                        Register(index.assemblyType, REG.R9))
+                                        Register(index.assemblyType, REG.R7))
 
                         self.createInst(OFS, 
                             Indexed(
                                 pointer.assemblyType, 
-                                Register(AssemblyType.LONGWORD, REG.R7), 
-                                Register(index.assemblyType, REG.R9), 
+                                Register(AssemblyType.LONGWORD, REG.R6), 
+                                Register(index.assemblyType, REG.R7), 
                                 inst.scale
                             ), self.fromTACValue(inst.dst))
 
@@ -1112,7 +1151,7 @@ class AssemblerFunction(AssemblyAST):
                     aluDest: AssemblerOperand
                     if doQuad:
                         finalMovType = AssemblyType.LONGWORD
-                        aluDest = Register(AssemblyType.LONGWORD, REG.R7)
+                        aluDest = Register(AssemblyType.LONGWORD, REG.R0)
                     else:
                         finalMovType = result.assemblyType
                         aluDest = result
@@ -1126,16 +1165,14 @@ class AssemblerFunction(AssemblyAST):
                         self.createInst(MOVE, AssemblyType.LONGWORD, exp, Register(AssemblyType.LONGWORD, REG.OP1))
                         self.createInst(ALU, ALUOP.SEX16, finalMovType, aluDest)
                     else:
-                        self.createInst(MOVE, exp.assemblyType, exp, aluDest)
+                        self.createInst(MOVE, finalMovType, exp, aluDest)
 
                     if doQuad:
                         # Do a call to the extend function int -> long.
-                        self.createInst(MOV, Register(AssemblyType.LONGWORD, REG.R7), Register(AssemblyType.LONGWORD, REG.R0))
                         self.createInst(FUN, f"__signExtend_long",
                             ClassifiedFuncArgs(
                                 general=[
-                                    FunctionValue(Register(AssemblyType.LONGWORD, REG.R0), AssemblyType.LONGWORD),
-                                    FunctionValue(Register(AssemblyType.LONGWORD, REG.R1), AssemblyType.LONGWORD),
+                                    FunctionValue(Register(AssemblyType.LONGWORD, REG.R0), AssemblyType.LONGWORD)
                                 ]
                             ),
                             ClassifiedReturnValues(
@@ -1160,14 +1197,14 @@ class AssemblerFunction(AssemblyAST):
                         finalMovType = result.assemblyType
 
                     # Store into a register whilst masking it to the input type.
-                    self.createInst(MOV, exp, Register(exp.assemblyType, REG.R7))
+                    self.createInst(MOV, exp, Register(exp.assemblyType, REG.R6))
 
                     if doQuad:
                         # Simply write zero on the upper bytes using a CLR instruction.
-                        self.createInst(CLR, AssemblyType.LONGWORD, Register(AssemblyType.LONGWORD, REG.R8))
-                        self.createInst(STOQ, Register(AssemblyType.LONGWORD, REG.R7), Register(AssemblyType.LONGWORD, REG.R8), result)
+                        self.createInst(CLR, AssemblyType.LONGWORD, Register(AssemblyType.LONGWORD, REG.R7))
+                        self.createInst(STOQ, Register(AssemblyType.LONGWORD, REG.R6), Register(AssemblyType.LONGWORD, REG.R7), result)
                     else:
-                        self.createInst(MOVE, finalMovType, Register(finalMovType, REG.R7), result)
+                        self.createInst(MOVE, finalMovType, Register(finalMovType, REG.R6), result)
 
                 case TACTruncate():
                     exp = self.fromTACValue(inst.exp)
@@ -1177,9 +1214,9 @@ class AssemblerFunction(AssemblyAST):
                         # Move the quad down to a longword.
                         # Set doOnlyLowOp to TRUE as we don't care about the high value store.
                         self.createInst(MOVQ, exp, 
-                                        Register(AssemblyType.LONGWORD, REG.R7), 
-                                        Register(AssemblyType.LONGWORD, REG.R7), True)
-                        exp = Register(AssemblyType.LONGWORD, REG.R7)
+                                        Register(AssemblyType.LONGWORD, REG.R6), 
+                                        Register(AssemblyType.LONGWORD, REG.R8), True)
+                        exp = Register(AssemblyType.LONGWORD, REG.R6)
 
                     # Store into a register whilst masking.
                     self.createInst(MOV, exp, Register(result.assemblyType, REG.R7))
@@ -1271,17 +1308,14 @@ class AssemblerFunction(AssemblyAST):
                             self.createInst(MOVE, movAsmbType, value, Register(movAsmbType, REG.R8))
                             self.createInst(PSH, Register(AssemblyType.LONGWORD, REG.R8))
                     
-                    if inst.isVariadic:
-                        raise ValueError()
-
                     # Emit the call instruction.
                     if isinstance(inst, TACIndirectFunctionCall):
                         funcAddrs = self.fromTACValue(inst.funcAddress)
                         self.createInst(MOVE,
                                         AssemblyType.LONGWORD,
                                         funcAddrs, 
-                                        Register(funcAddrs.assemblyType, REG.R8))
-                        self.createInst(FUN, Register(funcAddrs.assemblyType, REG.R8), funcArgs, returnValues)
+                                        Register(funcAddrs.assemblyType, REG.R6))
+                        self.createInst(FUN, Register(funcAddrs.assemblyType, REG.R6), funcArgs, returnValues)
                     else:
                         self.createInst(FUN, inst.identifier, funcArgs, returnValues)
 
@@ -1328,7 +1362,7 @@ class AssemblerFunction(AssemblyAST):
                             # Get the address of where the return value should be stored.
                             self.createInst(MOVE, 
                                             AssemblyType.LONGWORD,
-                                            Memory(AssemblyType.LONGWORD, REG.RSB, -8), 
+                                            Memory(AssemblyType.LONGWORD, REG.RSB, -4), 
                                             Register(AssemblyType.LONGWORD, REG.R0))
                             # Transfer the return value to this address.
                             transferInsts = self.copyBytes(self.fromTACValue(inst.result), 
@@ -1364,6 +1398,185 @@ class AssemblerFunction(AssemblyAST):
 
     def convertBuiltInTAC(self, tac: TACBuiltInFunction):
         match tac:
+            case TACBuiltIn_va_start():
+                # Remember, param_ap is the address of the va_list.
+                param_ap = self.fromTACValue(tac.param_ap)
+
+                # Store this address in R6.
+                self.createInst(MOVE, 
+                                AssemblyType.LONGWORD, 
+                                param_ap, 
+                                Register(AssemblyType.LONGWORD, REG.R6))
+
+                # Fills a va_list. Use memory addresses with (R6).
+                reg_offset = Memory(AssemblyType.LONGWORD, REG.R6, 0)
+                overflow_arg_area = Memory(AssemblyType.LONGWORD, REG.R6, 4)
+                reg_save_area = Memory(AssemblyType.LONGWORD, REG.R6, 8)
+
+                # - reg_offset: Register Offset. Calculated from the number of registered arguments 
+                # that are passed.
+                regsUsed = 1 if self.returnInStack else 0
+                for arg in self.classifiedArgs.general:
+                    regsUsed += 2 if arg.asmbType.baseType == AssemblyBaseType.QUADWORD else 1
+                reg_offset_value = self.createConstant(TypeSpecifier.UINT, regsUsed * 4)
+                self.createInst(MOVE, AssemblyType.LONGWORD, reg_offset_value, reg_offset)
+
+                # - overflow_arg_area: Where stack arguments reside (RSB + 8 + size of named
+                # arguments which spill to the stack).
+                self.createInst(OFS, 
+                                Memory(AssemblyType.LONGWORD, 
+                                REG.RSB, 
+                                8 + self.classifiedArgs.getStackByteLen()), 
+                                overflow_arg_area)
+
+                # - reg_save_area. If the return is not stored in the address, points to rbp - 24.
+                # If the return is passed as an address, points to rbp - 28.
+                save_area_offset = -28 if self.returnInStack else -24
+                self.createInst(OFS, 
+                                Memory(AssemblyType.LONGWORD, REG.RSB, save_area_offset), 
+                                reg_save_area)
+
+            case TACBuiltIn_va_arg():
+                # Remember, param_ap is the address of the va_list.
+                param_ap = self.fromTACValue(tac.param_ap)
+
+                # Store this address in R6.
+                self.createInst(MOVE, 
+                                AssemblyType.LONGWORD, 
+                                param_ap, 
+                                Register(AssemblyType.LONGWORD, REG.R6))
+
+                # Fills a va_list. Use memory addresses with (R6).
+                reg_offset = Memory(AssemblyType.LONGWORD, REG.R6, 0)
+                overflow_arg_area = Memory(AssemblyType.LONGWORD, REG.R6, 4)
+                reg_save_area = Memory(AssemblyType.LONGWORD, REG.R6, 8)
+
+                fromOverflowLabel = TACLabel.getNewLabelName()
+                endFunctionLabel = TACLabel.getNewLabelName()
+
+                # Check if the fetched type fits in registers (get the class of the type).
+                fetchedType = AssemblyType.fromTAC(tac.param_type)
+
+                if fetchedType.members[0].classType != AssemblyClassType.MEMORY:
+                    # The value can be initially fetched from the register save area.
+                    # - Calculate how many registers are needed to fetch the value.
+                    num_reg = 0
+                    for member in fetchedType.members:
+                        if member.classType == AssemblyClassType.INTEGER:
+                            num_reg += 1
+                        else:
+                            raise ValueError()
+                    # - Verify wether arguments fit into registers.
+                    if num_reg > 0:
+                        # reg_offset > 24 - num_gp * 4
+                        # Move reg_offset to OP1.
+                        self.createInst(MOVE, AssemblyType.LONGWORD, 
+                                        reg_offset, 
+                                        Register(AssemblyType.LONGWORD, REG.OP1))
+                        # Move (24 - num_gp * 4) to OP2.
+                        self.createInst(MOVE, AssemblyType.LONGWORD, 
+                                        self.createConstant(TypeSpecifier.UINT, 24 - num_reg*4),
+                                        Register(AssemblyType.LONGWORD, REG.OP2))
+                        self.createInst(ALU, ALUOP.SUB, AssemblyType.LONGWORD)
+                        self.createInst(BRANCH, ConditionCode.GREATER_UNSIGNED, fromOverflowLabel)
+
+                    # - If this point is reached, the value can be fetch from registers.
+                    # Get the address of the reg_save_area -> R7.
+                    self.createInst(MOVE, 
+                                    AssemblyType.LONGWORD,
+                                    reg_save_area,
+                                    Register(AssemblyType.LONGWORD, REG.R7))
+                    
+                    memberOffset: int = 0
+                    for member in fetchedType.members:
+                        # Calculate where the data is: reg_save_area (R7) + reg_offset (R8) -> R9
+                        self.createInst(MOVE, 
+                                        AssemblyType.LONGWORD,
+                                        reg_offset,
+                                        Register(AssemblyType.LONGWORD, REG.R8))
+                        self.createInst(OFS, 
+                                        Indexed(
+                                            AssemblyType.LONGWORD, 
+                                            Register(AssemblyType.LONGWORD, REG.R7), 
+                                            Register(AssemblyType.LONGWORD, REG.R8), 
+                                            1
+                                        ), 
+                                        Register(AssemblyType.LONGWORD, REG.R9))
+                        
+                        # Copy the member data from (R9) to its place.
+                        copyInsts = self.copyBytes(Memory(AssemblyType.LONGWORD, REG.R9, 0), 
+                                                    self.fromTACValue(tac.result, memberOffset), 
+                                                    member.toAssemblyType())
+                        self.instructions.extend(copyInsts)
+                        # Increment reg_offset by 4.
+                        self.createInst(MOVE, AssemblyType.LONGWORD, 
+                                        reg_offset, 
+                                        Register(AssemblyType.LONGWORD, REG.OP1))
+                        self.createInst(MOVE, AssemblyType.LONGWORD, 
+                                        self.createConstant(TypeSpecifier.UINT, 4),
+                                        Register(AssemblyType.LONGWORD, REG.OP2))
+                        self.createInst(ALU, ALUOP.ADD, AssemblyType.LONGWORD, reg_offset)
+                        # Calculate the next member offset.
+                        memberOffset += member.byteSize
+                    
+                    self.createInst(JMP, endFunctionLabel)
+                            
+                # - The value is fetched from the overflow argument area.
+                self.createInst(LABEL, fromOverflowLabel)
+
+                # Get the address of the overflow_arg_area -> R7.
+                self.createInst(MOVE, 
+                                AssemblyType.LONGWORD,
+                                overflow_arg_area,
+                                Register(AssemblyType.LONGWORD, REG.R7))
+
+                # Fetch the content from the overflow_arg_area (R7).
+                copyInsts = self.copyBytes(Memory(AssemblyType.LONGWORD, REG.R7, 0), 
+                                            self.fromTACValue(tac.result), 
+                                            fetchedType)
+                self.instructions.extend(copyInsts)
+
+                # Increment overflow_arg_area by the size of the type. Maintain it always aligned.
+                alignedReadBytes = 4 * math.ceil(fetchedType.size / 4)
+                # Increment reg_offset by 4.
+                self.createInst(MOVE, AssemblyType.LONGWORD, 
+                                overflow_arg_area, 
+                                Register(AssemblyType.LONGWORD, REG.OP1))
+                self.createInst(MOVE, AssemblyType.LONGWORD, 
+                                self.createConstant(TypeSpecifier.UINT, alignedReadBytes),
+                                Register(AssemblyType.LONGWORD, REG.OP2))
+                self.createInst(ALU, ALUOP.ADD, AssemblyType.LONGWORD, overflow_arg_area)
+
+                self.createInst(LABEL, endFunctionLabel)
+                
+            case TACBuiltIn_va_end():
+                pass
+
+            case TACBuiltIn_va_copy():
+                # Remember, these are the addresses of the va_list(s).
+                param_dest = self.fromTACValue(tac.param_dest)
+                param_src = self.fromTACValue(tac.param_src)
+
+                # Store the addresses in R6 and R7.
+                self.createInst(MOVE, 
+                                AssemblyType.LONGWORD, 
+                                param_dest, 
+                                Register(AssemblyType.LONGWORD, REG.R6))
+                self.createInst(MOVE, 
+                                AssemblyType.LONGWORD, 
+                                param_src, 
+                                Register(AssemblyType.LONGWORD, REG.R7))
+
+                # Transfer the bytes from (R1) to (R0).
+                if not isinstance(tac.param_dest.valueType, PointerDeclaratorType):
+                    raise ValueError(f"va_list is {tac.param_dest.valueType}, expected a pointer")
+                
+                va_list_inner_struct = AssemblyType.fromTAC(tac.param_dest.valueType.declarator)
+                copyInst = self.copyBytes(Memory(va_list_inner_struct, REG.R7, 0),
+                                          Memory(va_list_inner_struct, REG.R6, 0),
+                                          va_list_inner_struct)
+                self.instructions.extend(copyInst)
+
             case TACBuiltIn_asm():
                 # Move the register inputs to their registers. Calculate the immediate 
                 # representation of immediate inputs.
@@ -1376,7 +1589,7 @@ class AssemblerFunction(AssemblyAST):
                         except:
                             tac.asmAST.raiseError(f"Invalid input register {input.args}")
 
-                        self.createInst(MOV,
+                        self.createInst(MOVE,
                                         src.assemblyType,
                                         src,
                                         Register(src.assemblyType, register))
@@ -1403,7 +1616,7 @@ class AssemblerFunction(AssemblyAST):
                         except:
                             tac.asmAST.raiseError(f"Invalid output register {output.args}")
 
-                        self.createInst(MOV,
+                        self.createInst(MOVE,
                                         dst.assemblyType,
                                         Register(dst.assemblyType, register),
                                         dst)
@@ -1620,13 +1833,13 @@ class MOVE(AssemblerInstruction):
                 movToRegLow = self.createChild(MOVE, AssemblyType.LONGWORD, low, Register(AssemblyType.LONGWORD, REG.R8))
                 movToRegHigh = self.createChild(MOVE, AssemblyType.LONGWORD, high, Register(AssemblyType.LONGWORD, REG.R9))
                 stoOp = self.createChild(STOQ, Register(AssemblyType.LONGWORD, REG.R8), Register(AssemblyType.LONGWORD, REG.R9), self.dst)
-                return [movToRegLow, movToRegHigh, stoOp]
+                return movToRegLow.thirdPass() + movToRegHigh.thirdPass() + stoOp.thirdPass()
 
             elif isinstance(self.src, (Memory, Data)) and isinstance(self.dst, (Memory, Data)):
                 # Move quad from memory to memory. Use a MOVQ and then a STOQ operation.
                 movOp = self.createChild(MOVQ, self.src, Register(AssemblyType.LONGWORD, REG.R8), Register(AssemblyType.LONGWORD, REG.R9))
                 stoOp = self.createChild(STOQ, Register(AssemblyType.LONGWORD, REG.R8), Register(AssemblyType.LONGWORD, REG.R9), self.dst)
-                return [movOp, stoOp]
+                return movOp.thirdPass() + stoOp.thirdPass()
 
             else:
                 raise ValueError(f"Cannot move a quad from {self.src.print()} to {self.dst.print()}") 
@@ -1641,14 +1854,31 @@ class MOVE(AssemblerInstruction):
             movFromReg = self.createChild(MOVE, self.asmbType,
                                         Register(self.asmbType, REG.R8), 
                                         self.dst)
-            return [movToReg, movFromReg]
+            return movToReg.thirdPass() + movFromReg.thirdPass()
 
         if isinstance(self.dst, Register) and self.dst.reg in (REG.OP1, REG.OP2) and self.asmbType != AssemblyType.LONGWORD:
             # Cannot move to OP1 and OP2 with different assembly types to LONGWORD.
             # Move to a temporary register and move this register to OP1/OP2.
-            movToReg = self.createChild(MOV, self.src, Register(self.asmbType, REG.R8))
-            movFromReg = self.createChild(MOV, Register(self.asmbType, REG.R8), Register(AssemblyType.LONGWORD, self.dst.reg))
-            return [movToReg, movFromReg]
+            movToReg = self.createChild(MOVE, 
+                                        self.asmbType, 
+                                        self.src, 
+                                        Register(self.asmbType, REG.R8))
+            movFromReg = self.createChild(MOVE, 
+                                          AssemblyType.LONGWORD, 
+                                          Register(self.asmbType, REG.R8), 
+                                          Register(AssemblyType.LONGWORD, self.dst.reg))
+            return movToReg.thirdPass() + movFromReg.thirdPass()
+
+        if isinstance(self.src, Immediate) and isinstance(self.dst, Register):
+            constVal = int(self.src.value.constantValue)
+            if constVal == 0:
+                # If we're storing 0 into a register, it's more optimal to clear it.
+                clrReg = self.createChild(CLR, self.dst.assemblyType, self.dst)
+                return [clrReg]
+            elif constVal == 1:
+                # If we're storing 1 into a register, it's more optimal to set it unconditionally.
+                clrReg = self.createChild(SET, ConditionCode.UNCONDITIONAL, self.dst)
+                return [clrReg]
 
         return [self]
 
@@ -1678,6 +1908,7 @@ class MOVE(AssemblerInstruction):
     def print(self) -> str:
         return f"Move({self.src}, {self.dst})\n"
 
+# Only use this MOV instruction to sign extend or zero extend.
 class MOV(AssemblerInstruction):
     def __init__(self, src: AssemblerOperand, dst: Register, 
                  parentAST: AssemblyAST | None = None) -> None:
@@ -1756,7 +1987,7 @@ class MOVQ(AssemblerInstruction):
         return ret
 
     def getUpdatedOperands(self) -> list[AssemblerOperand]:
-        ret = [self.dstLow, self.dstHigh]
+        ret = [self.dstLow]
         if not self.doOnlyLowOp:
             ret += [self.dstHigh]
         return ret
@@ -1764,21 +1995,19 @@ class MOVQ(AssemblerInstruction):
     def secondPass(self):
         self.src = self.convertFromPseudo(self.src)
 
-    def emitCode(self) -> str:
+    def thirdPass(self) -> list[AssemblerInstruction]:
         # Divide the MOVQ in two MOV instructions.
         if isinstance(self.src, (Memory, Data)):
             low = self.src.createCopy()
             high = self.src.createCopy()
             high.offset += 4
 
-            dividedInstructions = [self.createChild(MOVE, AssemblyType.LONGWORD, low, self.dstLow)]
+            dividedInstructions = self.createChild(MOVE, AssemblyType.LONGWORD, low, self.dstLow).thirdPass()
 
             if not self.doOnlyLowOp:
-                dividedInstructions.append(
-                    self.createChild(MOVE, AssemblyType.LONGWORD, high, self.dstHigh)
-                )
+                dividedInstructions += self.createChild(MOVE, AssemblyType.LONGWORD, high, self.dstHigh).thirdPass()
 
-            return "".join([inst.emitCode() for inst in dividedInstructions])
+            return dividedInstructions
 
         elif isinstance(self.src, Immediate):
             imm: int = int(self.src.valueStr)
@@ -1788,16 +2017,17 @@ class MOVQ(AssemblerInstruction):
             low = self.createConstant(TypeSpecifier.UINT, lowVal)
             high = self.createConstant(TypeSpecifier.UINT, highVal)
 
-            dividedInstructions = [self.createChild(MOVE, AssemblyType.LONGWORD, low, self.dstLow)]
+            dividedInstructions = self.createChild(MOVE, AssemblyType.LONGWORD, low, self.dstLow).thirdPass()
 
             if not self.doOnlyLowOp:
-                dividedInstructions.append(
-                    self.createChild(MOVE, AssemblyType.LONGWORD, high, self.dstHigh)
-                )
+                dividedInstructions += self.createChild(MOVE, AssemblyType.LONGWORD, high, self.dstHigh).thirdPass()
 
-            return "".join([inst.emitCode() for inst in dividedInstructions])
+            return dividedInstructions
 
         raise ValueError(f"Error on {self.print()}")
+
+    def emitCode(self) -> str:
+        raise ValueError(f"Cannot emit code for {self.print()}")
 
     def print(self) -> str:
         return f"Movq({self.src}, {self.dstLow}, {self.dstHigh})\n"
@@ -1832,20 +2062,20 @@ class STOQ(AssemblerInstruction):
     def secondPass(self):
         self.dst = self.convertFromPseudo(self.dst)
 
-    def emitCode(self) -> str:
+    def thirdPass(self) -> list[AssemblerInstruction]:
         # Divide the STOQ in two MOV instructions.
         if isinstance(self.dst, (Memory, Data)):
             low = self.dst.createCopy()
             high = self.dst.createCopy()
             high.offset += 4
 
-            dividedInstructions = [
-                self.createChild(MOVE, AssemblyType.LONGWORD, self.srcLow, low),
-                self.createChild(MOVE, AssemblyType.LONGWORD, self.srcHigh, high)
-            ]
-            return "".join([inst.emitCode() for inst in dividedInstructions])
+            return self.createChild(MOVE, AssemblyType.LONGWORD, self.srcLow, low).thirdPass() + \
+                   self.createChild(MOVE, AssemblyType.LONGWORD, self.srcHigh, high).thirdPass()
+            
+        raise ValueError(f"Error on {self.print()}")
 
-        raise ValueError()
+    def emitCode(self) -> str:
+        raise ValueError(f"Cannot emit code for {self.print()}")
 
     def print(self) -> str:
         return f"Stoq({self.srcLow}, {self.srcHigh}, {self.dst})\n"
@@ -1977,17 +2207,17 @@ class ALU(AssemblerInstruction):
             aluOp = self.createChild(ALU, self.op, self.asmbType, Register(self.asmbType, REG.R8), Register(self.asmbType, REG.R9))
             moveLow = self.createChild(MOVE, self.asmbType, Register(self.asmbType, REG.R8), self.dstLow)
             moveHigh = self.createChild(MOVE, self.asmbType, Register(self.asmbType, REG.R9), self.dstHigh)
-            return [aluOp, moveLow, moveHigh]
+            return [aluOp] + moveLow.thirdPass() + moveHigh.thirdPass()
 
         if moveLowToReg:
             aluOp = self.createChild(ALU, self.op, self.asmbType, Register(self.asmbType, REG.R8), self.dstHigh)
             moveLow = self.createChild(MOVE, self.asmbType, Register(self.asmbType, REG.R8), self.dstLow)
-            return [aluOp, moveLow]
+            return [aluOp] + moveLow.thirdPass()
 
         if moveHighToReg:
             aluOp = self.createChild(ALU, self.op, self.asmbType, self.dstLow, Register(self.asmbType, REG.R9))
             moveHigh = self.createChild(MOVE, self.asmbType, Register(self.asmbType, REG.R9), self.dstHigh)
-            return [aluOp, moveHigh]
+            return [aluOp] + moveHigh.thirdPass()
 
         return [self]
 
@@ -2036,7 +2266,7 @@ class CLR(AssemblerInstruction):
         if isinstance(self.dst, (Data, Memory)):
             clrInst = self.createChild(CLR, Register(self.asmbType, REG.R8))
             moveInst = self.createChild(MOVE, self.asmbType, Register(self.asmbType, REG.R8), self.dst)
-            return [clrInst, moveInst]
+            return [clrInst] + moveInst.thirdPass()
 
         return [self]
 
@@ -2096,11 +2326,11 @@ class INC(AssemblerInstruction):
             moveSrc  = self.createChild(MOVE, self.asmbType, self.src, Register(self.asmbType, REG.R8))
             incInst  = self.createChild(INC, self.asmbType, Register(self.asmbType, REG.R8))
             moveDst  = self.createChild(MOVE, self.asmbType, Register(self.asmbType, REG.R8), self.dst)
-            return [moveSrc, incInst, moveDst]
+            return moveSrc.thirdPass() + [incInst] +moveDst.thirdPass()
 
         moveSrc  = self.createChild(MOVE, self.asmbType, self.src, self.dst)
         incInst  = self.createChild(INC, self.asmbType, self.dst)
-        return [moveSrc, incInst]
+        return moveSrc.thirdPass() + [incInst]
 
     def emitCode(self) -> str:
         if self.dst is not None:
@@ -2160,11 +2390,11 @@ class DEC(AssemblerInstruction):
             moveSrc  = self.createChild(MOVE, self.asmbType, self.src, Register(self.asmbType, REG.R8))
             incInst  = self.createChild(DEC, self.asmbType, Register(self.asmbType, REG.R8))
             moveDst  = self.createChild(MOVE, self.asmbType, Register(self.asmbType, REG.R8), self.dst)
-            return [moveSrc, incInst, moveDst]
+            return moveSrc.thirdPass() + [incInst] + moveDst.thirdPass()
 
         moveSrc  = self.createChild(MOVE, self.asmbType, self.src, self.dst)
         incInst  = self.createChild(DEC, self.asmbType, self.dst)
-        return [moveSrc, incInst]
+        return moveSrc.thirdPass() + [incInst]
 
     def emitCode(self) -> str:
         if self.dst is not None:
@@ -2178,6 +2408,7 @@ class DEC(AssemblerInstruction):
         return f"DEC({self.src})\n"
 
 class ConditionCode(enum.Enum):
+    UNCONDITIONAL           = "   "
     EQUAL                   = "eq "
     NOT_EQUAL               = "ne "
     GREATER_SIGNED          = "gs "
@@ -2227,7 +2458,10 @@ class BRANCH(AssemblerInstruction):
         super().__init__(parentAST)
 
     def emitCode(self) -> str:
-        return f"\tb{self.condition.value}\tL{self.identifier}\n"
+        if self.condition == ConditionCode.UNCONDITIONAL:
+            return f"\tjmp {self.condition.value}\tL{self.identifier}\n"
+        else:
+            return f"\tb{self.condition.value}\tL{self.identifier}\n"
 
     def print(self) -> str:
         return f"Branch({self.condition.name}, {self.identifier})\n"
@@ -2257,12 +2491,15 @@ class SET(AssemblerInstruction):
         if isinstance(self.dst, (Data, Memory)):
             setInst = self.createChild(SET, self.condition, Register(self.dst.assemblyType, REG.R8))
             moveInst = self.createChild(MOVE, self.dst.assemblyType, Register(self.dst.assemblyType, REG.R8), self.dst)
-            return [setInst, moveInst]
+            return [setInst] + moveInst.thirdPass()
 
         return [self]
 
     def emitCode(self) -> str:
-        return f"\ts{self.condition.value}\t{self.dst.emitCode()}\n"
+        if self.condition == ConditionCode.UNCONDITIONAL:
+            return f"\tset \t{self.dst.emitCode()}\n"
+        else:
+            return f"\ts{self.condition.value}\t{self.dst.emitCode()}\n"
 
     def print(self) -> str:
         return f"Set({self.condition.name}, {self.dst})\n"
@@ -2316,10 +2553,10 @@ class OFS(AssemblerInstruction):
             if moveDstToReg:
                 moveOp = self.createChild(MOVE, AssemblyType.LONGWORD, LabeledImmediate(self.src), Register(AssemblyType.LONGWORD, REG.R9))
                 moveDst = self.createChild(MOVE, AssemblyType.LONGWORD, Register(AssemblyType.LONGWORD, REG.R9), self.dst)
-                return [moveOp, moveDst]
+                return moveOp.thirdPass() +  moveDst.thirdPass()
             else:
                 moveOp = self.createChild(MOVE, AssemblyType.LONGWORD, LabeledImmediate(self.src), self.dst)
-                return [moveOp]
+                return moveOp.thirdPass()
 
         if isinstance(self.src, Memory):
             # Move the index to a temporary register.
@@ -2333,15 +2570,15 @@ class OFS(AssemblerInstruction):
             if moveDstToReg:
                 newOfs = self.createChild(OFS, newSrc, Register(AssemblyType.LONGWORD, REG.R9))
                 moveDst = self.createChild(MOVE, AssemblyType.LONGWORD, Register(AssemblyType.LONGWORD, REG.R9), self.dst)
-                return [movIndex, newOfs, moveDst]
+                return movIndex.thirdPass() + [newOfs] + moveDst.thirdPass()
             else:
                 newOfs = self.createChild(OFS, newSrc, self.dst)
-                return [movIndex, newOfs]
+                return movIndex.thirdPass() + [newOfs]
 
         if moveDstToReg:
             newOfs = self.createChild(OFS, self.src, Register(AssemblyType.LONGWORD, REG.R9))
             moveDst = self.createChild(MOVE, AssemblyType.LONGWORD, Register(AssemblyType.LONGWORD, REG.R9), self.dst)
-            return [newOfs, moveDst]
+            return [newOfs] + moveDst.thirdPass()
 
         return [self]
 
@@ -2428,7 +2665,7 @@ class PSH(AssemblerInstruction):
                 # Remember to push the high word first.
                 pushFromRegHigh = self.createChild(PSH, Register(AssemblyType.LONGWORD, REG.R9))
                 pushFromRegLow = self.createChild(PSH, Register(AssemblyType.LONGWORD, REG.R8))
-                return [movToRegLow, movToRegHigh, pushFromRegHigh, pushFromRegLow]
+                return movToRegLow.thirdPass() + movToRegHigh.thirdPass() + [pushFromRegHigh, pushFromRegLow]
             elif isinstance(self.operand, Immediate):
                 # PSH cannot receive an immediate. Save the src into temporary register and then push it.
                 # Split the 64-bit immediate in two 32-bit immediates.
@@ -2445,13 +2682,13 @@ class PSH(AssemblerInstruction):
                 # Remember to push the high word first.
                 pushFromRegHigh = self.createChild(PSH, Register(AssemblyType.LONGWORD, REG.R9))
                 pushFromRegLow = self.createChild(PSH, Register(AssemblyType.LONGWORD, REG.R8))
-                return [movToRegLow, movToRegHigh, pushFromRegHigh, pushFromRegLow]
+                return movToRegLow.thirdPass() + movToRegHigh.thirdPass() + [pushFromRegHigh, pushFromRegLow]
         
         elif isinstance(self.operand, (Memory, Data, Immediate, LabeledImmediate)):
             # PSH cannot receive an immediate or memory. Save the src into temporary register and then push it.
             movToReg = self.createChild(MOVE, self.operand.assemblyType, self.operand, Register(self.operand.assemblyType, REG.R8))
             pushFromReg = self.createChild(PSH, Register(AssemblyType.LONGWORD, REG.R8))
-            return [movToReg, pushFromReg]
+            return movToReg.thirdPass() + [pushFromReg]
 
         return [self]
 
@@ -2496,13 +2733,13 @@ class POP(AssemblerInstruction):
                 moveToLow = self.createChild(MOVE, AssemblyType.LONGWORD, Register(AssemblyType.LONGWORD, REG.R8), low)
                 movToHigh = self.createChild(MOVE, AssemblyType.LONGWORD, Register(AssemblyType.LONGWORD, REG.R9), high)
                 
-                return [popToRegLow, popToRegHigh, moveToLow, movToHigh]
+                return [popToRegLow, popToRegHigh] + moveToLow.thirdPass() + movToHigh.thirdPass()
         
         elif isinstance(self.operand, (Memory, Data)):
             # POP cannot receive a memory. Save the src into temporary register and then push it.
             popFromReg = self.createChild(POP, Register(AssemblyType.LONGWORD, REG.R8))
             movToOp = self.createChild(MOVE, self.operand.assemblyType, Register(self.operand.assemblyType, REG.R8), self.operand)
-            return [popFromReg, movToOp]
+            return [popFromReg] + movToOp.thirdPass()
 
         return [self]
 
@@ -2868,7 +3105,7 @@ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 # Do not use these registers during the register allocation process. These registers are removed 
 # from the base graphs as they are used in intermediary processes.
-UNUSED_REGISTERS: list[REG] = [REG.RSB, REG.RSP, REG.R7, REG.R8, REG.R9, REG.OP1, REG.OP2]
+UNUSED_REGISTERS: list[REG] = [REG.RSB, REG.RSP, REG.R8, REG.R9, REG.OP1, REG.OP2]
 
 class RegisterAllocator:
     def __init__(self, instructions: list[AssemblerInstruction], retValues: ClassifiedReturnValues) -> None:
@@ -2897,13 +3134,13 @@ class RegisterAllocator:
             coalescedRegs = self._coalesce(interferenceGraph_int)
             if coalescedRegs.nothingWasCoalesced():
                 break
-            self.instructions = [i for i in self.instructions if not i.rewriteCoalesced(coalescedRegs)]
+            self.instructions = self._rewriteCoalesced(coalescedRegs)
 
         interferenceGraph_int.calculateSpillCosts(self.instructions, self.excludedPseudo)
         interferenceGraph_int.colorGraph()
         intRegisterMap, self.calleeSavedRegisters = self._createRegisterMap(interferenceGraph_int)
 
-        return self._substitutePseudo(intRegisterMap)
+        return self._cleanInstructionList(self._substitutePseudo(intRegisterMap))
 
     def _coalesce(self, g: InterferenceGraph) -> DisjointSet:
         coalescedRegs = DisjointSet()
@@ -3064,22 +3301,32 @@ class RegisterAllocator:
 
         return registerMap, calleeSavedRegisters
 
+    def _rewriteCoalesced(self, coalescedRegs: DisjointSet) -> list[AssemblerInstruction]:
+        return [inst for inst in self.instructions if not inst.rewriteCoalesced(coalescedRegs)]
+
     def _substitutePseudo(self, registerMap: dict[str, REG]) -> list[AssemblerInstruction]:
+        return [inst for inst in self.instructions if not inst.replacePseudo(registerMap)]
+
+    def _cleanInstructionList(self, dirty: list[AssemblerInstruction]) -> list[AssemblerInstruction]:
         ret: list[AssemblerInstruction] = []
-        lastCommentInst: COMMENT|None = None
+        lastComment: COMMENT|None = None
         
-        for inst in self.instructions:
-            # Some copy instructions are going to get removed. Do not add their assigned comment.
+        for inst in dirty:
             if isinstance(inst, COMMENT):
-                lastCommentInst = inst
+                # Get the latest label in a row.
+                lastComment = inst
                 continue
 
-            # Remove instructions which aren't making any change to the result of the code.
-            if not inst.replacePseudo(registerMap):
-                if lastCommentInst is not None:
-                    ret.append(lastCommentInst)
-                    lastCommentInst = None
-                ret.append(inst)
+            if isinstance(inst, LABEL):
+                # There cannot be a comment before a label.
+                lastComment = None
+
+            if lastComment is not None:
+                ret.append(lastComment)
+                lastComment = None
+
+            ret.append(inst)
+
         return ret
 
 class DisjointSet:
@@ -3261,7 +3508,7 @@ class InterferenceGraph:
 
     @classmethod
     def BASE_GRAPH(cls) -> InterferenceGraph:
-        REG_NODES: list[REG] = [REG.R0, REG.R1, REG.R2, REG.R3, REG.R4, REG.R5, REG.R6, REG.R10, REG.R11] 
+        REG_NODES: list[REG] = [REG.R0, REG.R1, REG.R2, REG.R3, REG.R4, REG.R5, REG.R6, REG.R7, REG.R10, REG.R11] 
 
         # All nodes are connected to each other as they are not compatible between each other.
         nodes: list[RegAllocNode] = []
@@ -3437,7 +3684,9 @@ class ControlFlowGraph:
                     # case the condition is met, and the next node otherwise.
                     targetNode = self.nodes[self.names[finalInst.identifier]]
                     node.connectSuccessor(targetNode)
-                    node.connectSuccessor(nextNode)
+
+                    if finalInst.condition != ConditionCode.UNCONDITIONAL:
+                        node.connectSuccessor(nextNode)
                 case _:
                     node.connectSuccessor(nextNode)
 

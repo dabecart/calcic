@@ -1,7 +1,7 @@
 """
-types_calci.py
+types_calci32.py
 
-Types supported by the x64 architecture. Classifies types according the System V ABI.
+Types supported by the CALCI32 architecture.
 
 calcic. Written by @dabecart, 2026.
 """

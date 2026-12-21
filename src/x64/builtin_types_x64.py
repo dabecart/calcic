@@ -58,4 +58,3 @@ class BuiltInTypes_x64:
         self.context.addTypedefIdentifier(arrIdentifier, arrMangledIdentifier, arrT)
 
         return arrT
-

@@ -619,10 +619,10 @@ __modulus_long_exit:
 
     .globl __signExtend_long
 __signExtend_long:
-# If a is negative then write 0xFFFFFFFF to the upper part (r1). The last mov instruction was
-# used to move the input number, therefore, the negative flag should be set accordingly.
-    clr        %r1
-    bfnr       __signExtend_long_exit
-    mov        $0xFFFFFFFF, %r1
+    # If the lower part is negative, set to -1 the upper part to sign extend.
+    clr     %r1
+    mov     %r0, %op1
+    bfnr    __signExtend_long_exit
+    dec     %r1
 __signExtend_long_exit:
     ret
