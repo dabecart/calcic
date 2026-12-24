@@ -1,3 +1,4 @@
+#ifdef ARCH_SUPPORTS_FLOAT
 /***************************************************************************************************
  * isfinite.c
  * 
@@ -15,3 +16,5 @@ int __builtin_isfinite(double x) {
 int __builtin_isfinitef(float x) {
     return !__builtin_isinff(x);
 }
+
+#endif // ARCH_SUPPORTS_FLOAT

@@ -9,9 +9,8 @@
 #include <arch.h>
 #include <arch/x64/custom/unistd_64.h>
 
-static int __write(int fd, const void *buf, size_t count)
-{
-    int ret;
+static intmax_t __write(int fd, const void *buf, size_t count) {
+    intmax_t ret;
     
     __asm__("\t"
         "mov        %0, %%rax\n\t"      // Move the opcode __NR_write to AX.
@@ -26,7 +25,7 @@ static int __write(int fd, const void *buf, size_t count)
     return ret;
 }
 
-long __arch_write_file(int fd, const void *buf, size_t count) {
+intmax_t __arch_write_file(int fd, const void *buf, size_t count) {
     if(count == 0) {
         return 0;
     }

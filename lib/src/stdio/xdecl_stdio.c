@@ -322,6 +322,7 @@ static long longToString(long val, int base, FormatOptions options, char *str, s
     return digitsWritten;
 }
 
+#ifdef ARCH_SUPPORTS_FLOAT
 static int handleSpecialDoubleValues(double val, int upper, char *str) {
     if(isinf(val)) {
         if(upper) {
@@ -528,6 +529,8 @@ static long doubleToScientificString(double val, FormatOptions options,
     
     return digitsWritten;
 }
+
+#endif // ARCH_SUPPORTS_FLOAT
 
 long _formatString(const char *format, va_list args, 
     size_t (*writingFunction)(void*,const char*,size_t), void* writingFuncArg, size_t maxLen) 
@@ -765,24 +768,36 @@ long _formatString(const char *format, va_list args,
             writtenChars = ulongToString(x, base, options, temp, sizeof(TEMP_BUF));
 
         }else if((convSpecifier == CS_DOUBLE_LOWER) || (convSpecifier == CS_DOUBLE_UPPER)) {
-            double x = va_arg(args, double);
-            writtenChars = doubleToFixedPointString(x, options, temp, sizeof(TEMP_BUF));
-        
-        }else if((convSpecifier == CS_SCIENT_LOWER) || (convSpecifier == CS_SCIENT_UPPER)) {
-            double x = va_arg(args, double);
-            writtenChars = doubleToScientificString(x, options, temp, sizeof(TEMP_BUF));
-        
-        }else if((convSpecifier == CS_DOUBLE_AUTO_LOWER) || (convSpecifier == CS_DOUBLE_AUTO_UPPER)) {
-            // Scientific form is used only if the exponent is less than -4 or greater or equal to 
-            // the precission.
-            double x = va_arg(args, double);
-            // Calculate the exponent.
-            int log_val = ilog10(x);
-            if((log_val < -4) || (log_val >= options.precision)) {
-                writtenChars = doubleToScientificString(x, options, temp, sizeof(TEMP_BUF));
-            }else {
+            #ifdef ARCH_SUPPORTS_FLOAT
+                double x = va_arg(args, double);
                 writtenChars = doubleToFixedPointString(x, options, temp, sizeof(TEMP_BUF));
-            }
+            #else
+                writtenChars = 0;
+            #endif
+
+        }else if((convSpecifier == CS_SCIENT_LOWER) || (convSpecifier == CS_SCIENT_UPPER)) {
+            #ifdef ARCH_SUPPORTS_FLOAT
+                double x = va_arg(args, double);
+                writtenChars = doubleToScientificString(x, options, temp, sizeof(TEMP_BUF));
+            #else
+                writtenChars = 0;
+            #endif
+
+        }else if((convSpecifier == CS_DOUBLE_AUTO_LOWER) || (convSpecifier == CS_DOUBLE_AUTO_UPPER)) {
+            #ifdef ARCH_SUPPORTS_FLOAT
+                // Scientific form is used only if the exponent is less than -4 or greater or equal to 
+                // the precission.
+                double x = va_arg(args, double);
+                // Calculate the exponent.
+                int log_val = ilog10(x);
+                if((log_val < -4) || (log_val >= options.precision)) {
+                    writtenChars = doubleToScientificString(x, options, temp, sizeof(TEMP_BUF));
+                }else {
+                    writtenChars = doubleToFixedPointString(x, options, temp, sizeof(TEMP_BUF));
+                }
+            #else
+                writtenChars = 0;
+            #endif
 
         }else if(convSpecifier == CS_CHAR) {
             // Use the pointer as temporary buffer. This will be copied to the 'out' string.

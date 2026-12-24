@@ -9,8 +9,7 @@
 #include <arch.h>
 #include <arch/x64/custom/unistd_64.h>
 
-static int __munmap(void *start, size_t len)
-{
+static int __munmap(void *start, size_t len) {
     int ret;
     
     __asm__("\t"

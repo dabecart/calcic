@@ -1,3 +1,4 @@
+#ifdef ARCH_SUPPORTS_FLOAT
 /***************************************************************************************************
  * strtod.c
  * 
@@ -27,3 +28,5 @@ double strtod(const char *nptr, char **endptr) {
     
     return result;
 }
+
+#endif // ARCH_SUPPORTS_FLOAT

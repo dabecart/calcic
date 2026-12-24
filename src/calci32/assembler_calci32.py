@@ -288,8 +288,8 @@ class AssemblerProgram(AssemblyAST):
             ret += func.emitCode() + "\n"
 
         # Emit the constant section.
-        ret += "\t.section\trodata\n"
         for constant in AssemblerStaticConstant.CONSTANTS:
+            ret += f"\t.section\trodata.{constant.identifier}\n"
             if constant.isGlobal:
                 ret += f"\t.globl {constant.identifier}\n"
             ret += constant.emitCode() + "\n"
@@ -335,12 +335,12 @@ class AssemblerStaticVariable(AssemblyAST):
                 break
 
         if allZeroPadding:
-            ret +=  "\t.section bss\n"
+            ret +=  f"\t.section bss.{self.identifier}\n"
             ret += f"\t.align {self.assemblyType.alignment}\n"
             ret += f"{self.identifier}:\n"
             ret += f"\t.zero {zeroPaddingLen}\n"
         else:
-            ret +=  "\t.section data\n"
+            ret +=  f"\t.section data.{self.identifier}\n"
             ret += f"\t.align {self.assemblyType.alignment}\n"
             ret += f"{self.identifier}:\n"
             
@@ -531,8 +531,8 @@ class REG(enum.Enum):
     R3      = "r3"  # 4th parameter.
     R4      = "r4"  # 5th parameter.
     R5      = "r5"  # 6th parameter.
-    R6      = "r6"  # Used during the first pass as intermediary registers. It gets coalesced.
-    R7      = "r7"  # Used during the first pass as intermediary registers. It gets coalesced.
+    R6      = "r6"  # Used during the first pass as intermediary register. It gets coalesced.
+    R7      = "r7"  # Used during the first pass as intermediary register. It gets coalesced.
     R8      = "r8"  # Fix-up register. Used in the second pass as intermediary register. Doesn't get coalesced.
     R9      = "r9"  # Fix-up register. Used in the second pass as intermediary register. Doesn't get coalesced.
     # Callee-saved registers. 
@@ -1670,7 +1670,7 @@ class AssemblerFunction(AssemblyAST):
         self.instructions = newInstructions
 
     def emitCode(self) -> str:
-        ret = "\t.section text\n"
+        ret = f"\t.section text.{self.identifier}\n"
 
         if self.function.isGlobal:
             ret +=  f"\t.globl {self.identifier}\n"

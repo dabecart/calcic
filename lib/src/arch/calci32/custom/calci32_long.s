@@ -5,8 +5,7 @@
 # - This library is part of the calcic compiler, written by @dabecart. 2026.
 # **************************************************************************************************
 
-    .section text
-
+    .section text.__sum_long
     .globl __sum_ulong
     .globl __sum_long
 __sum_ulong:
@@ -19,6 +18,7 @@ __sum_long:
     addc       %r1
     ret
 
+    .section text.__subtract_ulong
     .globl __subtract_ulong
     .globl __subtract_long
 __subtract_ulong:
@@ -31,6 +31,7 @@ __subtract_long:
     subc       %r1
     ret
 
+    .section text.__equal_ulong
     .globl __equal_ulong
     .globl __equal_long
 __equal_ulong:
@@ -47,6 +48,7 @@ __equal_long:
 __equal_long_exit:
     ret
 
+    .section text.__not_equal_ulong
     .globl __not_equal_ulong
     .globl __not_equal_long
 __not_equal_ulong:
@@ -63,6 +65,7 @@ __not_equal_long:
 __not_equal_long_exit:
     ret
 
+    .section text.__less_than_long
     .globl __less_than_long
 __less_than_long:
 # To compare two signed numbers, the high word is compared using signed operations but the low part is compared
@@ -81,6 +84,7 @@ __less_than_long_exit:
     mov    %r4, %r0
     ret
 
+    .section text.__less_or_equal_long
     .globl __less_or_equal_long
 __less_or_equal_long:
     mov    %r1, %op1
@@ -96,6 +100,7 @@ __less_or_equal_long_exit:
     mov    %r4, %r0
     ret
 
+    .section text.__greater_than_long
     .globl __greater_than_long
 __greater_than_long:
     mov    %r1, %op1
@@ -111,6 +116,7 @@ __greater_than_long_exit:
     mov    %r4, %r0
     ret
 
+    .section text.__greater_or_equal_long
     .globl __greater_or_equal_long
 __greater_or_equal_long:
     mov    %r1, %op1
@@ -126,6 +132,7 @@ __greater_or_equal_long_exit:
     mov    %r4, %r0
     ret
 
+    .section text.__less_than_ulong
     .globl __less_than_ulong
 __less_than_ulong:
     mov    %r1, %op1
@@ -141,6 +148,7 @@ __less_than_ulong_exit:
     mov    %r4, %r0
     ret
 
+    .section text.__less_or_equal_ulong
     .globl __less_or_equal_ulong
 __less_or_equal_ulong:
     mov    %r1, %op1
@@ -156,6 +164,7 @@ __less_or_equal_ulong_exit:
     mov    %r4, %r0
     ret
 
+    .section text.__greater_than_ulong
     .globl __greater_than_ulong
 __greater_than_ulong:
     mov    %r1, %op1
@@ -171,6 +180,7 @@ __greater_than_ulong_exit:
     mov    %r4, %r0
     ret
 
+    .section text.__greater_or_equal_ulong
     .globl __greater_or_equal_ulong
 __greater_or_equal_ulong:
     mov    %r1, %op1
@@ -186,6 +196,7 @@ __greater_or_equal_ulong_exit:
     mov    %r4, %r0
     ret
 
+    .section text.__not_ulong
     .globl __not_ulong
     .globl __not_long
 __not_ulong:
@@ -199,6 +210,7 @@ __not_long:
 __not_long_exit:
     ret
 
+    .section text.__bitwise_complement_ulong
     .globl __bitwise_complement_ulong
     .globl __bitwise_complement_long
 __bitwise_complement_ulong:
@@ -209,6 +221,7 @@ __bitwise_complement_long:
     not        %r1
     ret
 
+    .section text.__negation_ulong
     .globl __negation_ulong
     .globl __negation_long
 __negation_ulong:
@@ -218,6 +231,7 @@ __negation_long:
     fun        __increment_long
     ret
 
+    .section text.__increment_ulong
     .globl __increment_ulong
     .globl __increment_long
 __increment_ulong:
@@ -228,6 +242,7 @@ __increment_long:
     addc       %r1
     ret
 
+    .section text.__decrement_ulong
     .globl __decrement_ulong
     .globl __decrement_long
 __decrement_ulong:
@@ -238,6 +253,7 @@ __decrement_long:
     subc       %r1
     ret
 
+    .section text.__logic_left_shift_ulong
     .globl __logic_left_shift_ulong
     .globl __logic_left_shift_long
 __logic_left_shift_ulong:
@@ -266,6 +282,7 @@ __logic_left_over_32:
     clr        %r0
     ret
 
+    .section text.__logic_right_shift_ulong
     .globl __logic_right_shift_ulong
 __logic_right_shift_ulong:
 # For 0 <= b < 32:     ret_h = a_h >> b,   ret_l = (a_l >> b) | (a_h << (32-b))
@@ -292,6 +309,7 @@ __logic_right_over_32:
     clr        %r1
     ret
 
+    .section text.__arithmetic_right_shift_long
     .globl __arithmetic_right_shift_long
 __arithmetic_right_shift_long:
 # For 0 <= b < 32:     ret_h = a_h shra b,   ret_l = (a_l >> b) | (a_h << (32-b))
@@ -319,6 +337,7 @@ __arithmetic_right_over_32:
     shra       %r1  # a_h shra 31 -> r1
     ret
 
+    .section text.__bitwise_and_ulong
     .globl __bitwise_and_ulong
     .globl __bitwise_and_long
 __bitwise_and_ulong:
@@ -331,6 +350,7 @@ __bitwise_and_long:
     and        %r1
     ret
 
+    .section text.__bitwise_or_ulong
     .globl __bitwise_or_ulong
     .globl __bitwise_or_long
 __bitwise_or_ulong:
@@ -343,6 +363,7 @@ __bitwise_or_long:
     or         %r1
     ret
 
+    .section text.__bitwise_xor_ulong
     .globl __bitwise_xor_ulong
     .globl __bitwise_xor_long
 __bitwise_xor_ulong:
@@ -355,6 +376,7 @@ __bitwise_xor_long:
     xor        %r1
     ret
 
+    .section text.__multiplication_ulong
     .globl __multiplication_ulong
 __multiplication_ulong:
 #
@@ -383,6 +405,7 @@ __multiplication_ulong:
     add        %r1  # OP2H + OP1L -> r1
     ret
 
+    .section text.__multiplication_long
     .globl __multiplication_long
 __multiplication_long:
     psh %r10
@@ -431,6 +454,7 @@ __multiplication_long_exit:
     pop %r10
     ret
 
+    .section text.__division_algorithm
     .globl __division_algorithm
 __division_algorithm:
 #
@@ -509,11 +533,13 @@ __division_algorithm_32_bit_high:
     clr        %r2
     ret
 
+    .section text.__division_ulong
     .globl __division_ulong
 __division_ulong:
     fun    __division_algorithm
     ret
 
+    .section text.__modulus_ulong
     .globl __modulus_ulong
 __modulus_ulong:
     fun    __division_algorithm
@@ -521,6 +547,7 @@ __modulus_ulong:
     mov    %r3, %r1
     ret
 
+    .section text.__division_long
     .globl __division_long
 __division_long:
     psh %r10
@@ -569,6 +596,7 @@ __division_long_exit:
     pop %r10
     ret
 
+    .section text.__modulus_long
     .globl __modulus_long
 __modulus_long:
     psh %r10
@@ -617,6 +645,7 @@ __modulus_long_exit:
     pop %r10
     ret
 
+    .section text.__signExtend_long
     .globl __signExtend_long
 __signExtend_long:
     # If the lower part is negative, set to -1 the upper part to sign extend.

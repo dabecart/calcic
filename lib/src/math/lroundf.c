@@ -1,3 +1,4 @@
+#ifdef ARCH_SUPPORTS_FLOAT
 /***************************************************************************************************
  * lroundf.c
  * 
@@ -11,3 +12,5 @@
 long lroundf(float x) {
     return (long) roundf(x);
 }
+
+#endif // ARCH_SUPPORTS_FLOAT

@@ -95,6 +95,11 @@ def main() -> None:
                            default=None,
                            metavar="FILE",
                            dest="layout")
+    argParser.add_argument("-D",
+                           help="Define a preprocessor macro.",
+                           action="append",
+                           metavar="MACRO[=VALUE]",
+                           dest="defines")
 
     # Test options.
     argParser.add_argument('--lex',
@@ -125,8 +130,8 @@ def main() -> None:
                            help="Enables dead store elimination.",
                            action="store_true")
     
-    args = argParser.parse_args(splitCombinedArguments(sys.argv[1:], {'l'}))
-    
+    args = argParser.parse_args(splitCombinedArguments(sys.argv[1:], {'l', 'D'}))
+
     inputFile: str = args.input_file
     if not os.path.exists(inputFile):
         print(f"File {inputFile} does not exist", file=sys.stderr)
@@ -149,11 +154,14 @@ def main() -> None:
 
     isInputAssemblyFile: bool = inputFile.endswith((".s", ".S"))
 
-    assemblyFile: str = ""
+    assemblyFile: str
     if isInputAssemblyFile:
         assemblyFile = inputFile
-    elif args.generate_assembly and args.output is not None:
-        assemblyFile = args.output
+    elif args.generate_assembly:
+        if args.output is not None:
+            assemblyFile = args.output
+        else:
+            assemblyFile = f"{inputFileBasename}.s"
     elif globalContext.useTemporaryFiles:
         # Generate a temporary file to store the assembly code.
         fd, assemblyFile = tempfile.mkstemp(suffix = ".s")
@@ -178,6 +186,9 @@ def main() -> None:
             
         # Use the calcic standard libraries and not the GCC's.
         preprocessCommand: list[str] = ["gcc", "-E", inputFile, "-o", preprocessedOutput]
+        # Add the passed defines.
+        if args.defines:
+            preprocessCommand += [f"-D{passedDef}" for passedDef in args.defines]
         if not globalContext.useGCCLibraries:
             # Set the lib/headers folder as a system directory for the preprocessor.
             preprocessCommand += ["-nostdinc",

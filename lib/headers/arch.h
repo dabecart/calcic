@@ -11,6 +11,7 @@
 #define _CALCIC_ARCH_h
 
 #include <stddef.h>
+#include <stdint.h>
 
 // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 // Memory allocation (for <stdlib.h>).
@@ -21,9 +22,9 @@ int     __arch_deallocate_memory(void* ptr, size_t size);
 // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 // I/O (for <stdio.h>).
 // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-int     __arch_open_file(const char* path, int flags);
-int     __arch_close_file(int fd);
-long    __arch_write_file(int fd, const void *buf, size_t count);
-long    __arch_read_file(int fd, void *buf, size_t count);
+int         __arch_open_file(const char* path, int flags);
+int         __arch_close_file(int fd);
+intmax_t    __arch_write_file(int fd, const void *buf, size_t count);
+intmax_t    __arch_read_file(int fd, void *buf, size_t count);
 
 #endif // _CALCIC_ARCH_h

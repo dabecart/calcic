@@ -47,6 +47,32 @@ int uart_setBaudrate(volatile UART_Handler *huart, UART_Baudrate baudrate) {
     return 1;
 }
 
+int uart_isEchoEnabled(volatile UART_Handler *huart) {
+    if (huart == NULL) {
+        return -1;
+    }
+
+    return huart->CTRL.echoEnabled;
+}
+
+int uart_enableEcho(volatile UART_Handler *huart) {
+    if (huart == NULL) {
+        return 0;
+    }
+
+    huart0->CTRL.echoEnabled = 1;
+    return 1;
+}
+
+int uart_disableEcho(volatile UART_Handler *huart) {
+    if (huart == NULL) {
+        return 0;
+    }
+
+    huart0->CTRL.echoEnabled = 0;
+    return 1;
+}
+
 int uart_isEnabled(volatile UART_Handler *huart) {
     if (huart == NULL) {
         return -1;
@@ -87,6 +113,31 @@ int uart_receive(volatile UART_Handler *huart, uint8_t *buf, const size_t len) {
     }
 
     return len;
+}
+
+int uart_receiveUntil(
+    volatile UART_Handler *huart, uint8_t *buf, const size_t maxLen, const uint8_t delimiter
+) {
+    if (huart == NULL || !huart->CTRL.enable) {
+        return 0;
+    }
+
+    size_t counter;
+    for (counter = 0; counter < maxLen; counter++) {
+        // Wait for the RX_READY flag to be set.
+        while (!huart->STATUS.rxReady) {}
+
+        // Store the DIN register in the output buffer.
+        uint8_t received = (uint8_t) huart->DIN;
+        buf[counter] = received;
+
+        // Exit early if the delimiter is reached.
+        if (received == delimiter) {
+            break;
+        }
+    }
+
+    return counter;
 }
 
 int uart_transmit(volatile UART_Handler *huart, const uint8_t *buf, const size_t len) {

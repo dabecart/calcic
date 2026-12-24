@@ -96,12 +96,12 @@ class AssemblyType:
         # Classify the structure.
         memberClass: list[AssemblyClass] = []
         structSize = structDeclarator.getByteSize()
-        if structSize > 16:
-            fullEightBytes = structSize // 8
-            memberClass.extend([AssemblyClass(AssemblyClassType.MEMORY, 8)] * fullEightBytes)
-            finalEightByte = structSize % 8
-            if finalEightByte != 0:
-                memberClass.append(AssemblyClass(AssemblyClassType.MEMORY, finalEightByte))
+        if structSize > 8:
+            fullFourBytes = structSize // 4
+            memberClass.extend([AssemblyClass(AssemblyClassType.MEMORY, 4)] * fullFourBytes)
+            finalFourByte = structSize % 4
+            if finalFourByte != 0:
+                memberClass.append(AssemblyClass(AssemblyClassType.MEMORY, finalFourByte))
         else:
             # Convert the struct into a flat array of fields.
             flattenedMembers = structDeclarator.baseType.flattenStruct()
@@ -116,7 +116,7 @@ class AssemblyType:
                     # To make the next step easier, split all the members into single byte members.
                     for subMember in asmbMembers:
                         asmbClasses.extend([AssemblyClass(subMember.classType, 1)] * subMember.byteSize)
-            # Now group them into eightbytes.
+            # Now group them into fourbytes.
             byteCount: int = 0
             currentClass: AssemblyClassType = AssemblyClassType.NO_CLASS
             for cl in asmbClasses:
@@ -126,13 +126,13 @@ class AssemblyType:
                 if cl.classType.value < currentClass.value:
                     currentClass = cl.classType
 
-                if byteCount == 8:
-                    # New eightbyte.
-                    memberClass.append(AssemblyClass(currentClass, 8))
+                if byteCount == 4:
+                    # New fourbyte.
+                    memberClass.append(AssemblyClass(currentClass, 4))
                     byteCount = 0
                     currentClass = AssemblyClassType.NO_CLASS
 
-            # There may be an incomplete eightbyte at the end.
+            # There may be an incomplete fourbyte at the end.
             if byteCount != 0:
                 memberClass.append(AssemblyClass(currentClass, byteCount))
 
@@ -147,12 +147,12 @@ class AssemblyType:
         memberClass: list[AssemblyClass] = []
 
         unionSize = unionDeclarator.getByteSize()
-        if unionSize > 16:
-            fullEightBytes = unionSize // 8
-            memberClass.extend([AssemblyClass(AssemblyClassType.MEMORY, 8)] * fullEightBytes)
-            finalEightByte = unionSize % 8
-            if finalEightByte != 0:
-                memberClass.append(AssemblyClass(AssemblyClassType.MEMORY, finalEightByte))
+        if unionSize > 8:
+            fullFourBytes = unionSize // 4
+            memberClass.extend([AssemblyClass(AssemblyClassType.MEMORY, 4)] * fullFourBytes)
+            finalFourByte = unionSize % 4
+            if finalFourByte != 0:
+                memberClass.append(AssemblyClass(AssemblyClassType.MEMORY, finalFourByte))
         else:
             # Get the classes of each member but split them into 1 byte classes. This will make the 
             # matching algorithm easier to follow.
@@ -184,10 +184,10 @@ class AssemblyType:
                     currentByteClasses.append(classifiedMembers[memberIndex][byteIndex])
                 
                 currentByteClasses.sort()
-                # The first is the highest priority class of this eightbyte.
+                # The first is the highest priority class of this fourbyte.
                 byteClasses.append(AssemblyClass(currentByteClasses[0].classType, 1))
 
-            # Finally, group the bytes into eightbytes.
+            # Finally, group the bytes into fourbytes.
             byteCount: int = 0
             currentClass: AssemblyClassType = AssemblyClassType.NO_CLASS
             for cl in byteClasses:
@@ -197,13 +197,13 @@ class AssemblyType:
                 if cl.classType.value < currentClass.value:
                     currentClass = cl.classType
 
-                if byteCount == 8:
-                    # New eightbyte.
-                    memberClass.append(AssemblyClass(currentClass, 8))
+                if byteCount == 4:
+                    # New fourbyte.
+                    memberClass.append(AssemblyClass(currentClass, 4))
                     byteCount = 0
                     currentClass = AssemblyClassType.NO_CLASS
 
-            # There may be an incomplete eightbyte at the end.
+            # There may be an incomplete fourbyte at the end.
             if byteCount != 0:
                 memberClass.append(AssemblyClass(currentClass, byteCount))
         
@@ -237,9 +237,9 @@ class AssemblyType:
                     raise ValueError(f"Cannot convert {tac} to AssemblyType")
         elif isinstance(tac, ArrayDeclaratorType):
             byteLen = tac.getByteSize()
-            if byteLen > 16:
-                # Alignment is always 16 when the size of the array is greater than 16.
-                alignment = 16
+            if byteLen > 8:
+                # Alignment is always 8 when the size of the array is greater than 8.
+                alignment = 8
             else:
                 # Alignment is the same as the array base type.
                 alignment = tac.getArrayBaseType().getByteSize()

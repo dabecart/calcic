@@ -1,10 +1,11 @@
+#ifdef ARCH_SUPPORTS_FLOAT
 /***************************************************************************************************
  * ilog10.c
  * 
  * This function is part of the <calcilib.h> library.
  * 
  * This library is part of the calcic compiler, written by @dabecart. 2026.
-***************************************************************************************************/
+ ***************************************************************************************************/
 
 #include <calcilib.h>
 #include <string.h>
@@ -38,3 +39,5 @@ int ilog10(double x) {
     
     return e_dec;
 }
+
+#endif // ARCH_SUPPORTS_FLOAT

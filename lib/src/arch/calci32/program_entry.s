@@ -12,7 +12,7 @@
     # ----------------------------------------------------------------------------------------------
     # IRQ Handler.
     # ----------------------------------------------------------------------------------------------
-    .section text
+    .section text._program_entry_irqh
     .globl _irqh
 _irqh:
     # Push the general registers.
@@ -53,6 +53,7 @@ _irqh:
     # ----------------------------------------------------------------------------------------------
     # Program entry.
     # ----------------------------------------------------------------------------------------------
+    .section text._program_entry_start
     .globl	_start
 _start:
     # Initialize the stack. Round down the stack start to make it 16-bit aligned.

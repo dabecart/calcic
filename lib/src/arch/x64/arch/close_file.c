@@ -12,8 +12,7 @@
 #define COMPILING_STDIO
 #include <stdio.h>
 
-static int __close(int fd)
-{
+static int __close(int fd) {
     int ret;
     
     __asm__("\t"

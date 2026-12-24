@@ -25,8 +25,7 @@
 
 #define MAP_FAILED	((void *) -1)
 
-static void *__mmap(void *start, size_t len, int prot, int flags, int fd, long off)
-{
+static void *__mmap(void *start, size_t len, int prot, int flags, int fd, long off) {
     void *ret;
     
     __asm__("\t"

@@ -1,3 +1,4 @@
+#ifdef ARCH_SUPPORTS_FLOAT
 /***************************************************************************************************
  * strtof.c
  * 
@@ -27,3 +28,5 @@ float strtof(const char *nptr, char **endptr) {
     
     return (float) result;
 }
+
+#endif // ARCH_SUPPORTS_FLOAT

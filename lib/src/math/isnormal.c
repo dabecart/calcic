@@ -1,3 +1,4 @@
+#ifdef ARCH_SUPPORTS_FLOAT
 /***************************************************************************************************
  * isnormal.c
  * 
@@ -30,3 +31,5 @@ int __builtin_isnormalf(float x) {
     // It is normal if: 0 < exponent < 256.
     return (exponent > 0) && (exponent < 0xFF);
 }
+
+#endif // ARCH_SUPPORTS_FLOAT

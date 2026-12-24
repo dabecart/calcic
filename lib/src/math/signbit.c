@@ -1,3 +1,4 @@
+#ifdef ARCH_SUPPORTS_FLOAT
 /***************************************************************************************************
  * signbit.c
  * 
@@ -24,3 +25,5 @@ int __builtin_signbitf(float x) {
     // Return the bit sign.
     return (int)(u >> 31);
 }
+
+#endif // ARCH_SUPPORTS_FLOAT

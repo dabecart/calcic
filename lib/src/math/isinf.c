@@ -1,3 +1,4 @@
+#ifdef ARCH_SUPPORTS_FLOAT
 /***************************************************************************************************
  * isinf.c
  * 
@@ -26,3 +27,5 @@ int __builtin_isinff(float x) {
     // Do not include the sign.
     return (u & 0x7F800000U) == 0x7F800000U;
 }
+
+#endif // ARCH_SUPPORTS_FLOAT

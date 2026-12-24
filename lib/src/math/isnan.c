@@ -1,3 +1,4 @@
+#ifdef ARCH_SUPPORTS_FLOAT
 /***************************************************************************************************
  * isnan.c
  * 
@@ -30,3 +31,5 @@ int __builtin_isnanf(float x) {
     return ((u & 0x7FF00000U) == 0x7FF00000U) && 
            ((u & 0x000FFFFFU) != 0);
 }
+
+#endif // ARCH_SUPPORTS_FLOAT

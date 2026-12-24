@@ -218,6 +218,7 @@ static int strncmp_case(const char *s1, const char *s2, size_t n) {
     return result;
 }
 
+#ifdef ARCH_SUPPORTS_FLOAT
 double _strToDecimal(const char *nptr, char **endptr,
     const int min10Exp, const int max10Exp, const double minValue, const double maxValue,
     int *negative, int *underflow, int *overflow)
@@ -384,3 +385,4 @@ exit_strtod:
     }
     return number;
 }
+#endif // ARCH_SUPPORTS_FLOAT

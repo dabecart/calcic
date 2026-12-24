@@ -1,3 +1,4 @@
+#ifdef ARCH_SUPPORTS_FLOAT
 /***************************************************************************************************
  * pow10.c
  * 
@@ -37,3 +38,5 @@ double pow10(int exponent) {
     }
     return result;
 }
+
+#endif // ARCH_SUPPORTS_FLOAT

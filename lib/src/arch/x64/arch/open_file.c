@@ -13,8 +13,7 @@
 #define COMPILING_STDIO
 #include <stdio.h>
 
-static int __open(const char *path, int flags)
-{
+static int __open(const char *path, int flags) {
     int ret;
     
     __asm__("\t"

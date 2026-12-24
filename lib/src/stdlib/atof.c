@@ -1,3 +1,4 @@
+#ifdef ARCH_SUPPORTS_FLOAT
 /***************************************************************************************************
  * atof.c
  * 
@@ -12,3 +13,5 @@
 double atof(const char *nptr) {
     return strtod(nptr, NULL);
 }
+
+#endif // ARCH_SUPPORTS_FLOAT

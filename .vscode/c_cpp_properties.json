@@ -5,7 +5,7 @@
             "includePath": [
                 "${workspaceFolder}/lib/headers/**"
             ],
-            "defines": [],
+            "defines": ["ARCH_SUPPORTS_FLOAT"],
             "compilerPath": "/usr/bin/gcc",
             "cStandard": "c99",
             "intelliSenseMode": "linux-gcc-x64",
