@@ -274,7 +274,7 @@ static int uart_globalIRQHandler(volatile UART_Handler *huart, UART_IRQ_Data *da
         data->rxBuf[data->rxIndex] = (uint8_t) huart->DIN;
 
         data->rxIndex++;
-        if (data->rxIndex == data->rxBufLen) {
+        if (data->rxIndex >= data->rxBufLen) {
             // RX finished. Trigger the RX finished callback.
             if (UART_IRQ_RxFinishedCallback) {
                 UART_IRQ_RxFinishedCallback(huart);
@@ -286,7 +286,7 @@ static int uart_globalIRQHandler(volatile UART_Handler *huart, UART_IRQ_Data *da
         // UART is doing TX and is not busy: a byte was sent and now the UART is awaiting the next.
         data->txIndex++;
 
-        if (data->txIndex == data->txBufLen) {
+        if (data->txIndex >= data->txBufLen) {
             // TX finished. Trigger the TX finished callback.
             if (UART_IRQ_TxFinishedCallback) {
                 UART_IRQ_TxFinishedCallback(huart);

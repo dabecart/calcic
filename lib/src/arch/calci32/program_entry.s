@@ -57,53 +57,50 @@ _irqh:
     .globl	_start
 _start:
     # Initialize the stack. Round down the stack start to make it 16-bit aligned.
-    mov     $__stack_start, %op1
-    mov     $0xFFFFFFF0, %op2
-    and     %rsp
+    mov     $__stack_start, %r6
+    mov     $0xFFFFFFF0, %r7
+    and     %r6, %r7, %rsp
     mov     %rsp, %rsb
 
     # Initialize the data section: copy from the data_dump section to the data section.
-    #   - %r0  : Temporary register.
-    #   - %r1  : Number of 32-bit words to clear.
-    #   - %r2  : Source pointer in data_dump. It is incremented in steps of 4.
-    #   - %r3  : Destination pointer in data. It is incremented in steps of 4.
-    mov     $__DATA_SIZE, %op1
-    mov     $2, %op2
-    shr     %r1
+    #   - %r6  : Temporary register.
+    #   - %r7  : Number of 32-bit words to clear.
+    #   - %r8  : Source pointer in data_dump. It is incremented in steps of 4.
+    #   - %r9  : Destination pointer in data. It is incremented in steps of 4.
+    mov     $__DATA_SIZE, %r6
+    mov     $2, %r7
+    shr     %r6, %r7, %r7
     beq     _data_copy_loop_end     # If there's nothing to clear, skip it.
     
-    mov     $__data_dump_start, %r2
-    mov     $__data_start, %r3
-    mov     $4, %op2
-    clr     %r0
+    mov     $__data_dump_start, %r8
+    mov     $__data_start, %r9
+    mov     $4, %r10
+    clr     %r6
 _data_copy_loop:
-    mov     (%r2), %r0
-    sto     %r0, (%r3)
-    mov     %r2, %op1
-    add     %r2
-    mov     %r3, %op1
-    add     %r3
-    dec     %r1
+    mov     (%r8), %r6
+    sto     %r6, (%r9)
+    add     %r8, %r10, %r8
+    add     %r9, %r10, %r9
+    dec     %r7
     bne     _data_copy_loop
 _data_copy_loop_end:
 
     # Initialize the bss section: write zeros.
-    #   - %r0  : Zero.
-    #   - %r1  : Number of 32-bit words to clear.
-    #   - %r2  : Pointer to clear. It is incremented in steps of 4.
-    mov     $__BSS_SIZE, %op1
-    mov     $2, %op2
-    shr     %r1
+    #   - %r6  : Zero.
+    #   - %r7  : Number of 32-bit words to clear.
+    #   - %r8  : Pointer to clear. It is incremented in steps of 4.
+    mov     $__BSS_SIZE, %r6
+    mov     $2, %r7
+    shr     %r6, %r7, %r7
     beq     _bss_clear_loop_end     # If there's nothing to clear, skip it.
     
-    mov     $__bss_start, %r2
-    mov     $4, %op2
-    clr     %r0
+    mov     $__bss_start, %r8
+    mov     $4, %r10
+    clr     %r6
 _bss_clear_loop:
-    sto     %r0, (%r2)
-    mov     %r2, %op1
-    add     %r2
-    dec     %r1
+    sto     %r6, (%r8)
+    add     %r8, %r10, %r8
+    dec     %r7
     bne     _bss_clear_loop
 _bss_clear_loop_end:
 

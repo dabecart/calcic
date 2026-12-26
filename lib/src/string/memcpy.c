@@ -6,7 +6,7 @@
  * This library is part of the calcic compiler, written by @dabecart. 2026.
 ***************************************************************************************************/
 
- #include <string.h>
+#include <string.h>
 
 void *memcpy(void *s1, const void *s2, size_t n) {
     char *sc1       = (char*) s1;

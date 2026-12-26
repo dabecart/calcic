@@ -10,7 +10,5 @@
     .globl udiv
 udiv:
     # udiv_t.quot is returned in %r0, udiv_t.rem in %r1. "div" gives you the quotient and remainder.
-    mov     %r0, %op1
-    mov     %r1, %op2
-    udiv    %r0, %r1
+    udiv    %r0, %r1, %r0, %r1
     ret

@@ -3,17 +3,24 @@
         {
             "name": "calcic",
             "includePath": [
+                "${workspaceFolder}/lib/headers",
                 "${workspaceFolder}/lib/headers/**"
             ],
-            "defines": ["ARCH_SUPPORTS_FLOAT"],
+            "compilerArgs": [
+                "-nostdinc"
+            ],
+            "defines": [
+                "ARCH_SUPPORTS_FLOAT"
+            ],
             "compilerPath": "/usr/bin/gcc",
             "cStandard": "c99",
             "intelliSenseMode": "linux-gcc-x64",
             "browse": {
                 "path": [
+                    "${workspaceFolder}/lib/headers",
                     "${workspaceFolder}/lib/src"
                 ],
-                "limitSymbolsToIncludedHeaders": false
+                "limitSymbolsToIncludedHeaders": true
             }
         }
     ],
