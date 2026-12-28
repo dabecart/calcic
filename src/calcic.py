@@ -89,6 +89,9 @@ def main() -> None:
     argParser.add_argument("--nostdlib",
                            help="Do not include the calcic libc to the generated program.",
                            action="store_true")
+    argParser.add_argument("--nostartfiles",
+                           help="Do not include the program entry to the generated program.",
+                           action="store_true")
     argParser.add_argument("-T",
                            help="Use a linker <FILE> to describe the layout of the program.",
                            type=str,
@@ -399,8 +402,8 @@ def main() -> None:
             assemblerCommand.extend(("-nostdlib", "-fno-builtin"))
 
         # When generating an object (.o), do not add the entry point. Only do it when generating an 
-        # executable.
-        if not args.generate_object:
+        # executable. Do not add it when the --nostartfiles argument is passed.
+        if not args.generate_object and not args.nostartfiles:
             entryPointPath: str = str(libPath / f"build/{arch.name.lower()}/program_entry.o")
             assemblerCommand.insert(1, entryPointPath)
 
